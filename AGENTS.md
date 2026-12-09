@@ -59,8 +59,8 @@ Android 侧无需改：`android/app/build.gradle.kts` 用的是 `flutter.version
 `android/app/build.gradle.kts` 中 release 的 `signingConfig` 指向 `debug`。这是**当前有意为之**（用户 2026-10-04 明确选择暂不切换正式签名）。
 
 - **不要擅自改成正式签名**：签名一变，所有已安装设备都必须卸载重装，本地数据（drift 音乐库、Hive 设置、听歌统计、歌单、下载目录配置）会丢。
-- 想切时必须先和用户确认，并提醒上面这条代价；步骤见 `docs/` 讨论记录（keytool 要用 `C:\Users\PC\flutter\jdk17\jdk-17.0.12+7\bin\keytool.exe`，PATH 上那个 JDK 8 的读不了现代 PKCS12 库）。
-- `C:\Users\PC\.android\debug.keystore` **一旦丢失或重新生成，老用户将永远无法升级**——提醒用户备份。
+- 想切时必须先和用户确认，并提醒上面这条代价；步骤见 `docs/` 讨论记录（keytool 要用 `%USERPROFILE%\flutter\jdk17\jdk-17.0.12+7\bin\keytool.exe`，PATH 上那个 JDK 8 的读不了现代 PKCS12 库）。
+- `%USERPROFILE%\.android\debug.keystore` **一旦丢失或重新生成，老用户将永远无法升级**——提醒用户备份。
 
 ## 4. 出包前必须过的门禁
 

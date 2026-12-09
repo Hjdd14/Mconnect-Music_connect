@@ -834,4 +834,158 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get desktopPreventSleepSubtitle => '播放期间阻止系统进入睡眠，暂停后恢复';
+
+  @override
+  String get commentsTitle => '评论';
+
+  @override
+  String get commentsHot => '热门';
+
+  @override
+  String get commentsLatest => '最新';
+
+  @override
+  String get commentsEmpty => '还没有评论';
+
+  @override
+  String get commentsNoHot => '还没有热门评论';
+
+  @override
+  String get commentsLoadMore => '加载更多';
+
+  @override
+  String get commentsNoMore => '没有更多了';
+
+  @override
+  String get commentsRetry => '重试';
+
+  @override
+  String get commentsSend => '发送';
+
+  @override
+  String get commentsLoginToPost => '登录后可评论';
+
+  @override
+  String get commentsSendSuccess => '评论已发送';
+
+  @override
+  String get commentsSendFailed => '评论发送失败';
+
+  @override
+  String get commentsNeedLogin => '未登录';
+
+  @override
+  String get commentsTooFrequent => '操作太频繁，请稍后再试';
+
+  @override
+  String commentsCount(int count) {
+    return '$count 条评论';
+  }
+
+  @override
+  String get commentsReadFailed => '暂时读不到评论';
+
+  @override
+  String get settingsComments => '评论';
+
+  @override
+  String get settingsCommentsSubtitle => '在播放页显示评论入口；关闭后不发起任何评论请求';
+
+  @override
+  String get settingsAllowPostingComments => '允许发表评论';
+
+  @override
+  String get settingsAllowPostingCommentsSubtitle => '关闭后只能查看评论，不显示输入框';
+
+  @override
+  String get queuePlaySimilar => '继续播放相似歌曲';
+
+  @override
+  String queuePlaySimilarAdded(int count) {
+    return '已加入 $count 首相似歌曲';
+  }
+
+  @override
+  String get queuePlaySimilarEmpty => '没有找到可以加入的相似歌曲';
+
+  @override
+  String get discoverySceneCommute => '通勤';
+
+  @override
+  String get discoverySceneLateNight => '深夜';
+
+  @override
+  String get discoverySceneFocus => '专注';
+
+  @override
+  String get discoverySceneWorkout => '运动';
+
+  @override
+  String get discoverySceneRainy => '雨天';
+
+  @override
+  String get discoverySceneShower => '洗澡';
+
+  @override
+  String get discoverySceneSlacking => '摸鱼';
+
+  @override
+  String get discoverySceneBedtime => '睡前';
+
+  @override
+  String get discoverySceneSignedOutTitle => '先登录一个音乐平台';
+
+  @override
+  String get discoverySceneSignedOutMessage =>
+      '场景歌单是在已登录平台上用关键词搜索拼出来的，登录后才会出现内容。';
+
+  @override
+  String get discoverySceneEmptyTitle => '这个场景暂时没有歌曲';
+
+  @override
+  String get discoverySceneEmptyMessage => '关键词没有搜到结果，换个场景试试。';
+
+  @override
+  String get discoverySceneLoadFailedTitle => '场景歌单加载失败';
+
+  @override
+  String get discoverySceneLoadFailedMessage => '已登录的平台都没能返回结果，检查网络后重试。';
+
+  @override
+  String get discoveryScenePlayAll => '播放全部';
+
+  @override
+  String get discoverySceneRefresh => '刷新';
+
+  @override
+  String discoverySceneSongCount(int count) {
+    return '$count 首';
+  }
+
+  @override
+  String get lyricsStudioDurationCustom => '自定义';
+
+  @override
+  String get lyricsStudioDurationCustomHint => '0–1000 毫秒，0 表示关闭过渡';
+
+  @override
+  String get lyricsStudioDurationInvalid => '请输入 0 到 1000 之间的数字';
+
+  @override
+  String get lyricsStudioSmartDuration => '智能时长（按每句长度自动）';
+
+  @override
+  String get lyricsStudioSmartDurationSubtitle =>
+      '每句单独计算：120–600 毫秒，且不超过该句时长的 35%，保证看得清又不挡歌词';
+
+  @override
+  String get lyricsStudioDurationTitle => '动画时长';
+
+  @override
+  String get lyricsStudioDurationOff => '关闭';
+
+  @override
+  String lyricsStudioDurationMs(int value) {
+    return '$value 毫秒';
+  }
 }

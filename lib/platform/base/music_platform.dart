@@ -1,4 +1,6 @@
+import '../../core/network/api_exception.dart';
 import '../../lyrics/models/lyrics_bundle.dart';
+import '../../models/music_comment.dart';
 import '../../models/song.dart';
 import '../../models/user.dart';
 import '../../models/playlist.dart';
@@ -242,4 +244,65 @@ abstract class MusicPlatform {
     final songs = await getDailyRecommendations();
     return RecommendationResult(songs: songs);
   }
+
+  // ---------------------------------------------------------------------------
+  // Comments (v1.7)
+  //
+  // Same rule as every other capability here: "not implemented" must be said
+  // out loud. A platform without comment endpoints throws
+  // [UnsupportedActionException] instead of returning [CommentPage.empty],
+  // because an empty page is indistinguishable from "this song really has no
+  // comments" and the UI would show a happy empty state for a feature that does
+  // not exist.
+  //
+  // The two capability flags are what the UI gates on *before* any request:
+  //   * [supportsComments] false => no comment entry point at all, zero requests;
+  //   * [supportsCommentPosting] false => read-only: no composer is rendered.
+  // ---------------------------------------------------------------------------
+
+  /// Whether this platform can list a song's comments.
+  bool get supportsComments => false;
+
+  /// Whether this platform can post a comment on a song.
+  ///
+  /// Deliberately separate from [supportsComments]: 网易云/QQ/酷狗 all serve a
+  /// comment list, but posting needs a valid login cookie, and a caller that
+  /// cannot post must still be able to read.
+  bool get supportsCommentPosting => false;
+
+  /// One page of comments for [songId].
+  ///
+  /// [offset] is a 0-based index into the platform's "latest" list; [limit] is
+  /// the page size. Implementations **must** return an empty [CommentPage.hot]
+  /// whenever [offset] > 0 — hot comments are a first-screen concept, and
+  /// re-sending them on every page would duplicate them in the UI.
+  ///
+  /// Throws [UnsupportedActionException] on a platform without comments and
+  /// [ApiException] when the request fails; never returns an ambiguous empty
+  /// page for "I do not implement this".
+  Future<CommentPage> getComments(
+    String songId, {
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    throw UnsupportedActionException(platformName);
+  }
+
+  /// Posts [content] as the logged-in user's comment on [songId].
+  ///
+  /// Returns true when the platform accepted it. False means "not supported or
+  /// rejected" (not logged in, rate-limited, empty content) — the same honest
+  /// degradation [removeSongFromPlaylist] uses. Callers must treat false as a
+  /// failure and say so; they must not show "sent".
+  Future<bool> postComment(String songId, String content) async => false;
+
+  /// The id the comment endpoints actually take for [songId].
+  ///
+  /// Some platforms do not address a song by the id we store: QQ needs the
+  /// numeric songid behind a songmid, 酷狗 posts a hash. Default is the identity
+  /// — the id we already hold is the one the platform uses — and a platform with
+  /// a different addressing scheme overrides it. Null means "cannot resolve",
+  /// which the caller must render as an error rather than querying with a wrong id.
+  Future<String?> resolveCommentTarget(String songId) async => songId;
+
 }

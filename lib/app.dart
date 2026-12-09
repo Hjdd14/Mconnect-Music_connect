@@ -10,6 +10,7 @@ import 'core/diagnostics/diagnostics_service.dart';
 import 'core/desktop/desktop_runtime_status.dart';
 import 'core/desktop/desktop_shell_policy.dart';
 import 'core/desktop/desktop_theme.dart';
+import 'core/network/connectivity_provider.dart';
 import 'core/network/platform_http.dart';
 import 'core/platform/platform_utils.dart';
 import 'core/router/app_router.dart';
@@ -27,6 +28,8 @@ import 'features/floating_lyrics/presentation/providers/floating_lyrics_provider
 import 'features/floating_lyrics/presentation/providers/taskbar_lyrics_provider.dart';
 import 'features/player/data/playback_notification_service.dart'
     as playback_notification;
+import 'features/discovery/presentation/providers/playlist_recommendations_provider.dart';
+import 'features/discovery/presentation/providers/recommendations_provider.dart';
 import 'features/player/presentation/providers/player_provider.dart';
 import 'features/stats/presentation/providers/listening_stats_provider.dart';
 import 'l10n/app_localizations.dart';
@@ -193,6 +196,9 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
   /// Runner events (tray commands, close requests, deep links).
   StreamSubscription<DesktopIntegrationEvent>? _desktopEvents;
 
+  /// 全局网络状态订阅（见 [_onNetworkStatusChanged]）。
+  ProviderSubscription<AsyncValue<bool>>? _networkStatus;
+
   @override
   void initState() {
     super.initState();
@@ -272,6 +278,34 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
     // while every request failed.
     _sessionExpiryHandler = _reportSessionExpiry;
     SessionExpiryReporter.handler = _sessionExpiryHandler;
+
+    // 全局网络状态（v1.7.0）。在此之前只有下载链路订阅了 connectivity，导致
+    // 断网时"正在播的歌被失败链自动跳到下一首"（用户看到的是自己跳歌，而不是
+    // 网络断了），而且恢复网络后榜单/推荐停在旧数据。
+    _networkStatus = ref.listenManual<AsyncValue<bool>>(
+      networkStatusProvider,
+      (previous, next) => _onNetworkStatusChanged(
+        previous?.valueOrNull,
+        next.valueOrNull,
+      ),
+    );
+  }
+
+  /// 只在状态"真的切换"时动手，且恢复网络只补白名单里的 provider。
+  ///
+  /// 为什么不广播 invalidate 全站：切网时 provider 依赖链会被逐个重建，包括正在
+  /// 播放的队列来源；那正是"自己跳歌"的另一半成因。白名单只覆盖"纯展示型、
+  /// 且失败前就在转圈"的列表。
+  void _onNetworkStatusChanged(bool? previous, bool? next) {
+    if (next == null || previous == next) return;
+    DiagnosticsService.instance.record(
+      'network',
+      next ? 'connectivity_restored' : 'connectivity_lost',
+      data: {'previous': previous?.toString() ?? 'unknown'},
+    );
+    if (!next) return;
+    ref.invalidate(recommendationsProvider);
+    ref.invalidate(playlistRecommendationsProvider);
   }
 
   /// `initialize` once, then push the persisted settings into the runner.
@@ -545,6 +579,8 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
     _desktopEvents = null;
     if (desktopEvents != null) unawaited(desktopEvents.cancel());
     _deepLinks?.dispose();
+    _networkStatus?.close();
+    _networkStatus = null;
     SessionExpiryReporter.handler = null;
     _sessionExpiryHandler = null;
     WidgetsBinding.instance.removeObserver(this);

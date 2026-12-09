@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/platform_http.dart';
 import '../../core/diagnostics/diagnostics_service.dart';
+import '../../l10n/l10n.dart';
 import '../../lyrics/models/lyrics_bundle.dart';
+import '../../models/music_comment.dart';
 import '../../models/song.dart';
 import '../../models/artist.dart';
 import '../../models/album.dart';
@@ -135,8 +137,13 @@ class NeteasePlatform extends MusicPlatform {
             ? null
             : (res['message'] ?? res['msg'] ?? '验证码发送失败')?.toString(),
       );
-    } catch (e) {
-      return LoginResult(success: false, error: e.toString());
+    } on Object catch (e) {
+      // 以前是 e.toString()：DioException 的 toString 会把
+      // "DioException [connection error]: ... uri=..." 整段塞进登录页的错误
+      // 提示，用户看到的是堆栈而不是"网络连接失败"。apiExceptionOf 把
+      // Dio 的传输错误翻成带 l10n 文案的 ApiException（platform_http 的
+      // 拦截器已把它挂在 DioException.error 上，这里只负责取出来）。
+      return LoginResult(success: false, error: apiExceptionOf(e).message);
     }
   }
 
@@ -154,8 +161,9 @@ class NeteasePlatform extends MusicPlatform {
         return LoginResult(success: true, user: _currentUser, cookie: cookie);
       }
       return LoginResult(success: false, error: res['msg'] ?? '登录失败');
-    } catch (e) {
-      return LoginResult(success: false, error: e.toString());
+    } on Object catch (e) {
+      // 同 sendPhoneCode：不要把 DioException.toString() 当用户文案。
+      return LoginResult(success: false, error: apiExceptionOf(e).message);
     }
   }
 
@@ -327,46 +335,83 @@ class NeteasePlatform extends MusicPlatform {
     AudioLevel quality = AudioLevel.low,
   }) async {
     final level = _levelNameFor(quality);
-    debugPrint('Netease getSongUrl: songId=$songId, level=$level');
     final res = await _api.getSongUrl(songId, level: level);
-    debugPrint('Netease getSongUrl response keys: ${res.keys.toList()}');
-    // `res['data']` 在"没有音源"时是**空数组**而不是 null：直接 `?.first` 会抛
-    // StateError: No element（一个跟业务无关的裸错误），所以先判空。
-    final rawData = res['data'];
-    final data = rawData is List && rawData.isNotEmpty ? rawData.first : null;
-    if (data == null) {
-      debugPrint('Netease getSongUrl: data is null, full response: $res');
-      // 服务端正常应答但没有可用音源：这是"歌曲不可用"，不是网络错误。
-      throw SongNotAvailableException(platform: platformName);
+    final row = _firstUrlRow(res);
+    final url = _playableUrl(row);
+    if (url != null) return url;
+
+    // 走到这里只有两种可能：服务端给了"试听片段"（freeTrialInfo 非空），
+    // 或者干脆没给地址（url null 且 fee>=1）。
+    //
+    // 2026-11-18 的用户现场：明明有网易云会员，所有会员曲目都提示"需要开通会员"。
+    // 复现结论：**登录态失效**时服务端对 fee>=1 的曲目回落成试听，而完全不带
+    // 登录态（匿名设备基线）时同一首歌反而能拿到 128k–320k 的可用地址。
+    // 所以这条失败链上先退一步试匿名，把"能放"优先于"用登录态放"。
+    if (isLoggedIn) {
+      final anonRes = await _api.getSongUrl(
+        songId,
+        level: level,
+        anonymous: true,
+      );
+      final anonUrl = _playableUrl(_firstUrlRow(anonRes));
+      if (anonUrl != null) {
+        DiagnosticsService.instance.record(
+          'netease',
+          'song_url_anonymous_fallback',
+          data: {
+            'song_id': songId,
+            'level': level,
+            'logged_in_url_blocked': true,
+          },
+        );
+        return anonUrl;
+      }
     }
 
-    final freeTrialInfo = data['freeTrialInfo'];
-    if (freeTrialInfo != null) {
-      debugPrint(
-        'Netease getSongUrl: trial-only url rejected - $freeTrialInfo',
-      );
+    // 两条路都不行：把服务端**当时的**字段记下来，否则下次又只能靠猜。
+    DiagnosticsService.instance.record(
+      'netease',
+      'song_url_unavailable',
+      data: {
+        'song_id': songId,
+        'level': level,
+        'logged_in': isLoggedIn,
+        'code': row?['code'],
+        'fee': row?['fee'],
+        'br': row?['br'],
+        'server_level': row?['level'],
+        'has_url': row?['url'] != null,
+        'has_trial': row?['freeTrialInfo'] != null,
+      },
+    );
+    // 没有音源本身与会员无关（那首歌在这台设备上真拿不到）。
+    if (row == null) {
+      throw SongNotAvailableException(platform: platformName);
+    }
+    final trial = row['freeTrialInfo'];
+    final fee = row['fee'];
+    if (trial != null || (row['url'] == null && fee is int && fee >= 1)) {
       throw NoVipMembershipException(platformName);
     }
-
-    final url = data['url'] as String?;
-    if (url == null) {
-      debugPrint(
-        'Netease getSongUrl: url is null, code=${data['code']}, fee=${data['fee']}, freeTrialInfo=$freeTrialInfo',
-      );
-      // `fee >= 1` 表示这首歌本身是付费/会员曲目，否则只能判定为不可用。
-      // 以前这里抛裸 Exception，UI 无法区分"要开会员"和"这首没版权"。
-      final fee = data['fee'];
-      if (fee is int && fee >= 1) {
-        throw NoVipMembershipException(platformName);
-      }
-      throw SongNotAvailableException(platform: platformName);
-    }
-    debugPrint(
-      'Netease getSongUrl: url=$url, level=${data['level']}, br=${data['br']}',
-    );
-    return url;
+    throw SongNotAvailableException(platform: platformName);
   }
 
+  /// 服务端 `data` 是数组，没有音源时是**空数组**而不是 null。
+  static Map<String, dynamic>? _firstUrlRow(Map<String, dynamic> res) {
+    final raw = res['data'];
+    if (raw is List && raw.isNotEmpty && raw.first is Map) {
+      return Map<String, dynamic>.from(raw.first as Map);
+    }
+    return null;
+  }
+
+  /// "能直接播放"的地址：有 url 且**不是**试听片段。
+  static String? _playableUrl(Map<String, dynamic>? row) {
+    if (row == null) return null;
+    if (row['freeTrialInfo'] != null) return null;
+    final url = row['url'];
+    return url is String && url.isNotEmpty ? url : null;
+  }
   @visibleForTesting
   static String levelNameForTest(AudioLevel quality) => _levelNameFor(quality);
 
@@ -1076,6 +1121,136 @@ class NeteasePlatform extends MusicPlatform {
     } on Object catch (e) {
       throw apiExceptionOf(e);
     }
+  }
+
+  // --- Comments ---
+
+  /// 网易云的评论列表匿名可读（实测：不带任何 Cookie 也返回完整字段），
+  /// 所以这个能力位与登录态**无关**；只有发评论才需要登录。
+  @override
+  bool get supportsComments => true;
+
+  /// 发评论 = 登录态。未登录时服务端对 add 的响应恒为 `code:301`（且没有
+  /// 可读文案），报告 true 只会让 UI 渲染一个必然失败的输入框。
+  @override
+  bool get supportsCommentPosting => isLoggedIn;
+
+  @override
+  Future<CommentPage> getComments(
+    String songId, {
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final res = await _api.songComments(songId, offset: offset, limit: limit);
+    final code = (res['code'] as num?)?.toInt();
+    if (code != null && code != 200) {
+      throw _commentException(code, res);
+    }
+    return CommentPage(
+      // 契约要求：offset>0 时 hot 必须为空。服务端只在首屏给 hotComments，
+      // 但不能靠它自觉 —— 翻页时若把同一批热评再返回一次，UI 会重复插入。
+      hot: offset > 0 ? const <MusicComment>[] : _parseComments(res['hotComments']),
+      latest: _parseComments(res['comments']),
+      total: (res['total'] as num?)?.toInt() ?? 0,
+      // `more` 是唯一可信的翻页信号：`total` 永远返回却与能否翻页无关
+      // （一首歌 total 196 万条，实际只能翻到约 1100 条）。
+      hasMore: res['more'] == true,
+    );
+  }
+
+  @override
+  Future<bool> postComment(String songId, String content) async {
+    // 未登录不发请求：匿名 add 恒 301，白白多一次往返，而且拿不到任何文案。
+    // 语义上这与 301 同类（需要登录），所以抛同一类异常，让 UI 说"请先登录"
+    // 而不是笼统的"发送失败"。
+    if (!isLoggedIn) throw LoginExpiredException();
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) {
+      throw ApiException(
+        message: zhAppLocalizations.netRequestFailed,
+        code: ApiErrorCode.unknown,
+        platform: platformName,
+        details: 'netease add comment: empty content',
+      );
+    }
+
+    final res = await _api.addSongComment(songId, trimmed);
+    final code = (res['code'] as num?)?.toInt() ?? 0;
+    if (code == 200 || code == 201) return true;
+    // 301 = 未登录 / 登录态失效（网易云惯例码，响应体 message 与 msg 都是 null）。
+    if (code == 301) throw LoginExpiredException();
+    // -460 = 频率限制。它是唯一有明确用户语义的负数码，单独映射，否则会被
+    // 归进"请求失败（-460）"这种对用户没有行动指令的文案里。
+    if (code == -460) {
+      throw ApiException(
+        statusCode: code,
+        message: zhAppLocalizations.commentsTooFrequent,
+        code: ApiErrorCode.requestFailed,
+        platform: platformName,
+        details: 'netease add comment: rate limited (-460)',
+      );
+    }
+    throw _commentException(code, res);
+  }
+
+  /// 把评论接口的 `code` 映射成带文案的 [ApiException]。
+  ///
+  /// 网易云的失败响应体里 `message`/`msg` 基本都是 `null`（实测 301/400 都是），
+  /// 直接 `toString()` 会把 "null" 当文案显示给用户；所以只有非空原话才采用，
+  /// 否则退回带错误码的通用文案。
+  ApiException _commentException(int code, Map<String, dynamic> res) {
+    final raw = (res['message'] ?? res['msg'])?.toString().trim();
+    return ApiException(
+      statusCode: code,
+      message: (raw == null || raw.isEmpty)
+          ? zhAppLocalizations.netRequestFailedWithCode(code)
+          : raw,
+      code: ApiErrorCode.unknown,
+      platform: platformName,
+      // 负数码有语义（-460 限流 / -447 内容被拦）但服务端不给文案，至少让
+      // 诊断日志能看原始 code。
+      details: 'netease comment code=$code',
+    );
+  }
+
+  List<MusicComment> _parseComments(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map(_parseComment)
+        .toList(growable: false);
+  }
+
+  /// 单条评论。字段全部实测（`docs/research/2026-11-18-comments-netease.md` §1.4）：
+  /// `commentId` / `content` / `time`(毫秒) / `likedCount` / `liked` /
+  /// `user.nickname` / `user.avatarUrl` / `beReplied[0].{content,user.nickname}`。
+  ///
+  /// `liked` 匿名恒 `false`（100/100 实测），所以 [MusicComment.likedByMe] 只在
+  /// 服务端明确回报时才是 true —— 不能用"点赞数 > 0"反推。
+  MusicComment _parseComment(Map item) {
+    final user = item['user'];
+    final userMap = user is Map ? user : const {};
+    final replied = item['beReplied'];
+    final firstReply =
+        (replied is List && replied.isNotEmpty && replied.first is Map)
+        ? replied.first as Map
+        : null;
+    final repliedUser = firstReply?['user'];
+    final repliedUserMap = repliedUser is Map ? repliedUser : const {};
+    final timeMs = (item['time'] as num?)?.toInt();
+    return MusicComment(
+      id: item['commentId']?.toString() ?? '',
+      content: item['content']?.toString() ?? '',
+      // time 是毫秒时间戳（1618057027143 → 2021-04-10）。缺字段时退回 epoch，
+      // 让相对时间退化成"很久以前"而不是抛异常整页失败。
+      createdAt: DateTime.fromMillisecondsSinceEpoch(timeMs ?? 0),
+      authorName: userMap['nickname']?.toString() ?? '',
+      authorAvatar: userMap['avatarUrl']?.toString(),
+      likeCount: (item['likedCount'] as num?)?.toInt() ?? 0,
+      likedByMe: item['liked'] == true,
+      repliedToText: firstReply?['content']?.toString(),
+      repliedToAuthor: repliedUserMap['nickname']?.toString(),
+    );
   }
 
   // --- VIP ---

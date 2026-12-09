@@ -2,6 +2,25 @@ import 'package:flutter/material.dart';
 
 import 'desktop_tokens.dart';
 
+/// 把一个 textTheme 槽位钉到全应用的字体栈上，并把字重收敛到真面存在的
+/// w400 / w700（`DesktopText.regular` / `DesktopText.strong`）。
+///
+/// 为什么必须逐槽位做：Material 2021 的默认 typography 里 `titleSmall`、
+/// `labelMedium`、`titleLarge` 都写着 w500，而中文字体 `Microsoft YaHei UI`
+/// 只有 Regular(400) 与 Bold(700) 两个真面。w500 会被字体匹配到 Regular，
+/// 于是"标题"看起来比"正文"还细；另一些槽位（如 `displayMedium`）没有显式
+/// 字重，行为取决于字体默认面。两类叠加，就是用户反馈的"有的粗有的细"。
+///
+/// 字号 / 行高 / 字距全部沿用传入的 [base]，本函数只碰字体与字重。
+TextStyle _desktopSlot(TextStyle? base, {required bool strong}) {
+  final style = base ?? const TextStyle();
+  return style.copyWith(
+    fontFamily: DesktopText.family,
+    fontFamilyFallback: DesktopText.fallback,
+    fontWeight: strong ? DesktopText.strong : DesktopText.regular,
+  );
+}
+
 /// Material 3 theme for the desktop shell.
 ///
 /// Deliberately separate from [AppTheme]: the phone theme keeps its own
@@ -29,7 +48,32 @@ ThemeData desktopTheme({
     splashFactory: NoSplash.splashFactory,
   );
 
-  final textTheme = base.textTheme.copyWith(
+  // 先把**每一个**槽位钉到统一字体栈上，再把 6 个语义槽位换成 `DesktopText`。
+  //
+  // 只做后者是不够的：`copyWith` 是替换而不是 merge，没被替换的槽位继续吃
+  // Material 2021 的默认值——`titleSmall`/`labelMedium` 自带 w500，
+  // `displayMedium` 干脆没有显式字重。落在 `Microsoft YaHei UI`（只有
+  // Regular/Bold 两个真面）上时，w500 会被画成 Regular，于是"标题比正文还
+  // 细"，同一页出现两种粗细。`_desktopSlot` 把所有槽位收敛成 w400/w700。
+  final normalized = base.textTheme.copyWith(
+    displayLarge: _desktopSlot(base.textTheme.displayLarge, strong: true),
+    displayMedium: _desktopSlot(base.textTheme.displayMedium, strong: true),
+    displaySmall: _desktopSlot(base.textTheme.displaySmall, strong: true),
+    headlineLarge: _desktopSlot(base.textTheme.headlineLarge, strong: true),
+    headlineMedium: _desktopSlot(base.textTheme.headlineMedium, strong: true),
+    headlineSmall: _desktopSlot(base.textTheme.headlineSmall, strong: true),
+    titleLarge: _desktopSlot(base.textTheme.titleLarge, strong: true),
+    titleMedium: _desktopSlot(base.textTheme.titleMedium, strong: true),
+    titleSmall: _desktopSlot(base.textTheme.titleSmall, strong: true),
+    bodyLarge: _desktopSlot(base.textTheme.bodyLarge, strong: false),
+    bodyMedium: _desktopSlot(base.textTheme.bodyMedium, strong: false),
+    bodySmall: _desktopSlot(base.textTheme.bodySmall, strong: false),
+    labelLarge: _desktopSlot(base.textTheme.labelLarge, strong: true),
+    labelMedium: _desktopSlot(base.textTheme.labelMedium, strong: false),
+    labelSmall: _desktopSlot(base.textTheme.labelSmall, strong: false),
+  );
+
+  final textTheme = normalized.copyWith(
     displayLarge: DesktopText.display.copyWith(color: scheme.onSurface),
     headlineMedium: DesktopText.headline.copyWith(color: scheme.onSurface),
     titleMedium: DesktopText.title.copyWith(color: scheme.onSurface),

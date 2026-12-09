@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/comments/presentation/widgets/comment_entry_button.dart';
 import '../../features/download/presentation/widgets/download_button.dart';
 import '../../features/library/presentation/providers/likes_provider.dart';
 import '../../features/player/presentation/providers/player_provider.dart';
@@ -12,6 +13,7 @@ import '../../features/player/presentation/widgets/playback_options_sheet.dart';
 import '../../features/player/presentation/widgets/quality_bottom_sheet.dart';
 import '../../models/audio_quality.dart';
 import '../../models/song.dart';
+import '../router/player_route.dart';
 import '../utils/snackbar_helper.dart';
 import 'desktop_network_image.dart';
 import 'desktop_panel_provider.dart';
@@ -186,15 +188,23 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
                               setState(() => _seekValue = value * totalMs),
                     onChangeEnd: duration.inMilliseconds <= 0
                         ? null
-                        : (value) {
+                        : (value) async {
+                            // Slider 给的是 0..1 的比例，不是毫秒。这里以前直接
+                            // `value.round()` 当成毫秒 —— 拖到 50% 等于 seek 到
+                            // 0.5 毫秒，于是"松手就回到 0 从头播"。右侧面板和
+                            // 全屏播放页各自乘了时长，所以只有底部这条坏。
                             final target = Duration(
-                              milliseconds: value.round(),
+                              milliseconds: (value * totalMs).round(),
                             );
+                            // 保持"正在拖"的视觉直到 seek 真正落地，否则松手瞬间
+                            // 会先闪回旧位置再跳到目标位置。
                             setState(() {
-                              _seeking = false;
+                              _seeking = true;
                               _seekValue = target.inMilliseconds.toDouble();
                             });
-                            unawaited(notifier.seek(target));
+                            await notifier.seek(target);
+                            if (!mounted) return;
+                            setState(() => _seeking = false);
                           },
                   ),
                 ),
@@ -212,11 +222,23 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
             const SizedBox(width: DesktopSpacing.sm),
             _QualityChip(quality: quality, song: song),
           ],
+          // 评论入口就放在进度条这一组里（音质右边、歌词左边）：
+          // 它是"这首歌"的附属信息，跟着时间轴走才符合直觉；此前放在播放页
+          // 标题栏右上角，离进度条隔了整整一屏，用户反馈"太偏"。
+          if (song != null)
+            CommentEntryButton(
+              song: song,
+              compact: true,
+              iconSize: 19,
+              // 窄窗口这一排横向预算已到极限（实测加胶囊会溢出 27 px）：
+              // 只在这里不显示数字，图标本身仍然可点（全屏页/右侧面板照样有数字）。
+              showCount: !isNarrow,
+            ),
           IconButton(
             tooltip: '歌词',
             onPressed: () {
               if (isNarrow) {
-                context.push('/player');
+                pushPlayerOnce(context);
               } else {
                 ref.read(desktopPanelTabProvider.notifier).state =
                     DesktopPanelTab.lyrics;
@@ -245,7 +267,7 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
   }
 
   void _openPlayer(BuildContext context) {
-    context.push('/player');
+    pushPlayerOnce(context);
   }
 
   String _format(Duration value) {
@@ -403,7 +425,7 @@ class _MoreMenu extends ConsumerWidget {
       onSelected: (value) {
         switch (value) {
           case 'player':
-            context.push('/player');
+            pushPlayerOnce(context);
             break;
           case 'options':
             PlaybackOptionsSheet.show(context);

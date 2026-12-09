@@ -189,7 +189,10 @@ class LyricsOverlayConfig {
     this.clickThrough = false,
     this.alwaysOnTop = true,
     this.hideInFullscreen = true,
-    this.reduceMotion = true,
+    // 默认必须是「播动画」：reduceMotion 是让原生把任何过渡降级成硬切的开关，
+    // 默认 true 等于给所有"忘了传这个字段"的构造点静默装一个隐形开关
+    // （阶段 R.6 的教训：默认值就是功能）。
+    this.reduceMotion = false,
     this.textColor = 0xFFFFFFFF,
     this.highlightColor = 0xFFFFD44A,
     this.strokeColor = 0xFF000000,

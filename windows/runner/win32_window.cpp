@@ -1,5 +1,7 @@
 #include "win32_window.h"
 
+#include "utils.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -381,6 +383,9 @@ Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
 
 void Win32Window::SetChildContent(HWND content) {
   child_content_ = content;
+  // UIA 客户端枚举时会直接问到引擎的视图子窗口，只挡顶层窗口挡不住
+  // （0xc000041d 就是从句柄回调里抛出来的）。这里给它挂一层守卫。
+  SuppressFlutterViewAccessibility(content);
   SetParent(content, window_handle_);
   RECT frame = GetClientArea();
 

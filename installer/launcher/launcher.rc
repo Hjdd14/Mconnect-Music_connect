@@ -1,0 +1,36 @@
+#include <windows.h>
+
+// 内嵌的 Inno 安装器（构建脚本会先把 ISCC 产物拷成 payload.exe）
+101 RCDATA "payload.exe"
+
+// 清单：requireAdministrator —— 双击即申请管理员权限
+1 24 "launcher.manifest"
+
+// 程序图标：与安装器/应用同一枚（资源管理器、任务栏、文件属性都读它）
+1 ICON "..\\app_icon.ico"
+
+// 版本信息：让 exe 属性里显示 Mconnect 1.7.0，而不是空白
+1 VERSIONINFO
+FILEVERSION 1,7,0,26
+PRODUCTVERSION 1,7,0,26
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404b0"
+    BEGIN
+      VALUE "CompanyName", "Mconnect"
+      VALUE "FileDescription", "Mconnect 安装程序"
+      VALUE "FileVersion", "1.7.0"
+      VALUE "InternalName", "Mconnect-Setup"
+      VALUE "OriginalFilename", "Mconnect-Setup-1.7.0.exe"
+      VALUE "ProductName", "Mconnect"
+      VALUE "ProductVersion", "1.7.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x804, 1200
+  END
+END

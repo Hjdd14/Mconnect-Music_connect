@@ -1,7 +1,7 @@
 # Killing outgoing-route ghosting in a go_router `CustomTransitionPage` slide, with a persistent wallpaper
 
 **Scope of evidence.** All framework statements below were read from the Flutter SDK installed on this machine
-(`C:\Users\PC\flutter\flutter`, `version` = **3.47.5**, git revision **`6a19cca56475dbfba1478ee68d7bd0c2ef891da1`**).
+(`%USERPROFILE%\flutter\flutter`, `version` = **3.47.5**, git revision **`6a19cca56475dbfba1478ee68d7bd0c2ef891da1`**).
 Permalinks point at that revision, so line numbers are stable and match what this machine compiles.
 go_router source is from `flutter/packages` `main` (`CustomTransitionPage` docs page reports **go_router 18.0.2** —
 your pinned version may differ; the API shape shown here has been stable across 6.x–18.x).

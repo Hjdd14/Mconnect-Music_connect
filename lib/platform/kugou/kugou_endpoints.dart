@@ -112,6 +112,22 @@ class KugouEndpoints {
       'http://mobilecdn.kugou.com/api/v5/song/collect';
   static const String songUncollect =
       'http://mobilecdn.kugou.com/api/v5/song/uncollect';
+  /// 歌曲评论列表。host 是 **gateway.kugou.com**，不是 www / mobilecdn
+  /// （web 与 mobilecdn 的评论路由都被 WAF 在应用层之前挡掉：`Access Deny !!!`）。
+  ///
+  /// 索引键是 `mixsongid`（= `album_audio_id`，纯数字）；传 hash 或 audio_id
+  /// 一律 `err_code=10002`。签名体系与 [playlistAdd] 同一套，直接走
+  /// `KugouApi._signedAndroidParams`，实测 server 逐字接受
+  /// （docs/research/2026-11-18-comments-kugou.md §3/§5）。
+  static const String songComments =
+      'https://gateway.kugou.com/mcomment/v1/cmtlist';
+
+  /// 发评论。**本轮不接入**（需要登录 token，且写操作被风控会连带影响登录态），
+  /// 常量留在这里是为了让「评论是只读的」这件事有一个明确的落点，而不是散在
+  /// 某个 TODO 注释里。参数与 `key` 签名的实测记录见调研文档 §6。
+  static const String commentAdd =
+      'https://gateway.kugou.com/index.php?r=commentsv3/add';
+
   static const String rankSong = 'http://mobilecdn.kugou.com/api/v3/rank/song';
   static const String loginIndex =
       'http://mobilecdn.kugou.com/api/v2/login/index';

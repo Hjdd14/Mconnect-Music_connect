@@ -61,3 +61,45 @@ std::string Utf8FromUtf16(const wchar_t* utf16_string) {
   }
   return utf8_string;
 }
+namespace {
+
+WNDPROC g_previous_view_proc = nullptr;
+
+LRESULT CALLBACK SuppressedViewProc(HWND hwnd, UINT message, WPARAM wparam,
+                                    LPARAM lparam) {
+  if (message == WM_GETOBJECT && !AccessibilityBridgeAllowed()) {
+    const LONG object_id = static_cast<LONG>(lparam);
+    // -25 是 UIA 的 UiaRootObjectId；-4 是 OBJID_CLIENT。
+    constexpr LONG kUiaRootObjectId = -25;
+    if (object_id == OBJID_CLIENT || object_id == kUiaRootObjectId) {
+      return 0;
+    }
+  }
+  if (g_previous_view_proc == nullptr) {
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+  }
+  return CallWindowProcW(g_previous_view_proc, hwnd, message, wparam, lparam);
+}
+
+}  // namespace
+
+bool AccessibilityBridgeAllowed() {
+  static const bool allowed = [] {
+    char buffer[8] = {};
+    const DWORD length =
+        GetEnvironmentVariableA("MCONNECT_ENABLE_A11Y", buffer, sizeof(buffer));
+    return length == 1 && buffer[0] == '1';
+  }();
+  return allowed;
+}
+
+void SuppressFlutterViewAccessibility(HWND view) {
+  if (view == nullptr || AccessibilityBridgeAllowed()) {
+    return;
+  }
+  if (g_previous_view_proc != nullptr) {
+    return;  // 已经挂过，别叠加
+  }
+  g_previous_view_proc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+      view, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&SuppressedViewProc)));
+}

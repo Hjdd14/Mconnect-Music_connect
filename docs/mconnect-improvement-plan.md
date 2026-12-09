@@ -809,8 +809,8 @@ Flutter 与 Android 工具链是**唯一会同时影响 291 个测试、Android 
 
 1. **回滚锚点（必做前置）**
    ```powershell
-   git -C C:\Users\PC\flutter\flutter rev-parse HEAD      # 记录
-   git -C C:\Users\PC\flutter\flutter describe --tags     # 应为 3.38.4
+   git -C %USERPROFILE%\flutter\flutter rev-parse HEAD      # 记录
+   git -C %USERPROFILE%\flutter\flutter describe --tags     # 应为 3.38.4
    Copy-Item pubspec.lock pubspec.lock.bak-3.38.4
    ```
    项目侧打标签 `pre-flutter-upgrade`（需用户确认后执行）。
@@ -914,7 +914,7 @@ android.newDsl=false
 
 `permission_handler_windows` 的 `CMakeLists.txt` 会**无条件**执行 `nuget install Microsoft.Windows.CppWinRT`，而本机沙箱对 NuGet 所需路径**只读**：
 
-- `%TEMP%\NuGetScratch`（scratch 目录）与 `%APPDATA%\NuGet\NuGet.Config` 的 ACL 中，沙箱运行身份 `DESKTOP-BT26CH3\CodexSandboxUsers` 仅有 `ReadAndExecute`
+- `%TEMP%\NuGetScratch`（scratch 目录）与 `%APPDATA%\NuGet\NuGet.Config` 的 ACL 中，沙箱运行身份 `<MACHINE>\CodexSandboxUsers` 仅有 `ReadAndExecute`
 - 已实测：把 `NUGET_SCRATCH` 重定向到工作区后，错误从"scratch 锁"变为 `Failed to read NuGet.Config due to unauthorized access`
 - 已实测：直接用 `build\windows\x64\_deps\nuget-src\nuget.exe install ...` → **exit 1**，同样报锁错误
 - **构建实际中止在 CMake 配置阶段**：`build/windows/x64/CMakeCache.txt` 有本次时间戳，但**当天没有任何 `.obj`/`.exe` 编译产出**；`mconnect.exe` 仍是 5/31 的旧产物
@@ -922,7 +922,7 @@ android.newDsl=false
 因此 **U-3（Windows 运行器 C++ 编译）仍未验证**。请在**沙箱外**执行以完成该门禁：
 
 ```powershell
-cd D:\Code_Work\My_Projects\Mconnect-Music_connect
+cd <repo>
 flutter build windows --debug --no-pub
 ```
 
@@ -3108,7 +3108,7 @@ i18n 需要两个 **Lead 冻结文件**里的一行，队友无法自行加：
    ⇒ **本轮的运行模型：队友负责实现 + 写测试 + 交付"红→绿协议"；Lead 是唯一命令执行者。**
    ⇒ 这条模型的代价与收益都要记住：**好处**是测试串行、`.dart_tool` 不会多人并发争抢；**代价**是每轮反馈都要过一次 Lead，编译错误要等 Lead 跑 `analyze` 才暴露（本轮因此浪费了两轮：`DailyStatsCompanion.custom` 与 `fireImmediately`）。
    ⇒ **改进**：给队友的交付清单里强制"待跑命令 + 期望输出"，Lead 用**一次 `flutter analyze` 批量收集所有人的编译错误**再分派，比一个人一个人试跑快得多。
-2. **`flutter.bat` / `dart.bat` 在受限沙箱下会挂死（无输出、无进程），而 `dart.exe` 正常**。诊断结论：flutter 工具要写 `%APPDATA%`（`Config` 用 `APPDATA` 定位配置目录）并派生带管道的子进程（`where aapt` 等）；受限模式下前者报 `Flutter failed to create a directory at "C:\Users\PC\AppData\Roaming"`，后者报 `CreateFile failed 5`，而从 `.bat` 进入时表现为**无限挂起**。
+2. **`flutter.bat` / `dart.bat` 在受限沙箱下会挂死（无输出、无进程），而 `dart.exe` 正常**。诊断结论：flutter 工具要写 `%APPDATA%`（`Config` 用 `APPDATA` 定位配置目录）并派生带管道的子进程（`where aapt` 等）；受限模式下前者报 `Flutter failed to create a directory at "%USERPROFILE%\AppData\Roaming"`，后者报 `CreateFile failed 5`，而从 `.bat` 进入时表现为**无限挂起**。
    ⇒ 结论不是"要绕开 dart"，而是**确认沙箱模式**。本轮最终在 `danger-full-access` 下 `flutter`/`dart` 全部正常，无需任何规避写法。**不要**把"用 dart.exe 直连 snapshot"当常规解法写进文档——那只在受限模式下有意义。
 3. **`windows/CMakeLists.txt` 的 `/WX` + 代码页 936 会让第三方插件把警告变成 error**：`connectivity_plus` 的插件源码含非 ASCII 字符 → `warning C4819` → `/WX` 升级为 `error C2220` → `flutter build windows` 直接在**别人家的插件**里失败，报错信息完全不指向真正原因。修法与文件里既有的 `just_audio_windows_plugin` 一致：给该插件补 `/utf-8`。**这条修好之前，任何"Windows 端改动已验证"的声明都是空的**（本轮 W0-B 的 3 个 C++ 文件正是靠这条才拿到编译验证）。
 
@@ -3626,7 +3626,7 @@ final gTk = pSkey != null ? _hash5381(pSkey) : 5381;   // ← int（:614 定义 
 ### 38.7 Release 直接启动白屏（用户反馈）
 
 - 现象：直接运行 `build/windows/x64/runner/Release/mconnect.exe`，窗口标题栏正常，客户区纯白。
-- 根因：release 的 `_openSettingsBox` 在 `runApp` 之前 `Hive.openBox('settings')`；profile 目录 `C:\Users\PC\AppData\Local\com.mconnect\mconnect\hive\settings.hive` 被拒绝（本次 DSH 沙箱的 token 与正常用户不同），异常从 `_bootstrap` 抛出，首帧永远不会运行。日志明确：`PathAccessException: Cannot create file ... settings.hive`。
+- 根因：release 的 `_openSettingsBox` 在 `runApp` 之前 `Hive.openBox('settings')`；profile 目录 `%USERPROFILE%\AppData\Local\com.mconnect\mconnect\hive\settings.hive` 被拒绝（本次 DSH 沙箱的 token 与正常用户不同），异常从 `_bootstrap` 抛出，首帧永远不会运行。日志明确：`PathAccessException: Cannot create file ... settings.hive`。
 - 修复：`desktopDataDirectory` 不再只 `create(recursive)`，而是每个候选目录写一个真实 probe 文件；候选顺序为 `MCONNECT_DATA_DIR` → release profile → 工作区 `.mconnect_data` → 系统临时目录。任一 probe 成功才返回。
 - 另外 `main` 在 `_bootstrap` 外包 try/catch：首帧前失败时 `runApp(_StartupErrorApp)`，显示错误详情而不是白屏；错误文案用英文，避免抬升中文 i18n 棘轮。
 - 验证：不设 `MCONNECT_DATA_DIR` 直接启动 release，日志出现 `desktopDataDirectory candidate rejected: C:\...` 后成功落到工作区目录，窗口正常渲染（2380×1505）。
@@ -3790,3 +3790,96 @@ final gTk = pSkey != null ? _hash5381(pSkey) : 5381;   // ← int（:614 定义 
 - 方案：`leading` 改为 `Row[名次 34×34, 10, 封面 46×46]`；封面用 `CachedNetworkImage(memCacheWidth: 96)`，缺图/失败落主题色占位（固定尺寸防滚动跳动）。顺带补掉酷狗解析漏掉的 `imgurl`/`pic`，并把封面写进 `Album`。
 - 影响面：`RankedSongTile` 是安卓与 Windows 共用的唯一榜单行组件，一处改动两端生效；首页/搜索/歌单的行组件各自独立，不受影响。
 - 教训：**先分清「数据没有」还是「界面没画」**。这次三平台的数据都齐，只是行组件少画了一个 widget；如果先去改适配器，就是白改。反过来酷狗的 `imgurl` 是真缺，所以两边都要覆盖测试。
+
+---
+
+## 阶段 Y：v1.7.0 三平台评论区 + 桌面/网络体验（2026-11-18）
+
+### Y.1 评论区（主体）
+
+- **先调研后动手**：三平台各写独立探针（`tool/probe/{netease,qq,kugou}/`），再由 Lead 用 `tool/probe/lead/*.mjs` 独立复核每条关键结论。产出 6 份文档在 `docs/research/`（含整合方案与 7 人日估算）。
+- 三个必须写进代码注释的坑：
+  1. **网易云参数位置**：`offset`/`limit` 必须走 query；放 body 时若缺 `Content-Type: application/x-www-form-urlencoded` 会被**静默丢弃**、回落首页 10 条、HTTP 仍 200。判据是响应 38,513 B（含 15 条热评=首页指纹）vs 24,945 B。单测因此断言"第二页首条 id ≠ 第一页"，而不是只断言 200 + 非空。
+  2. **QQ 的 `BizId` 必须是数字 songid**：传 songmid 不报错，只回 `code 10000` + 空列表 + `TotalCmNum=0`。所以解析层把"空列表且 BizId 非纯数字"判为**错误**，不当成"这首歌没评论"。
+  3. **酷狗评论按 `mixsongid` 索引**（=`album_audio_id`），不是 `Song.id` 里的 hash；且 `KugouApi` 的 `_mid ?? 'mid'` 字面量兜底取流能过、评论接口直接 `10002`。5 处收敛为 `_effectiveMid`（`BigInt('0x'+md5(guid)).toString()`，39 位十进制并持久化）。
+- 架构：`MusicPlatform` 沿用既有 `supportsXxx` 能力位范式，新增 `supportsComments/supportsCommentPosting/getComments/postComment/resolveCommentTarget`，默认**抛 `UnsupportedActionException`**——绝不返回空列表假装成功。
+- 写入能力如实上报：网易云 `isLoggedIn`（接口实测 200/201 成功、匿名恒 `code:301`）；QQ、酷狗本轮 `false`（接口已摸到"只差登录态"，但没实现写链路）。理由写进代码注释：按登录态回报会让用户"写完才失败"。
+- 教训：**平台接口的"静默失败"比报错危险得多**。三次坑（参数位置、BizId 类型、mid 字面量）全返回 200/正常结构，只有内容错。凡接第三方接口，判据要选"能区分状态"的字段（首条 id、字节数、total），不要用"有没有 200"。
+
+### Y.2 桌面端与网络（审计 P1）
+
+- 桌面播放栏 4 处裸 `context.push('/player')` → 统一 `pushPlayerOnce`（含路径判断）；迷你胶囊保留自己的 `_pushInFlight`（连点竞态需要 per-instance 状态，无状态 helper 做不到）。
+- 断网不再跳曲：`_canSkipAfterPlaybackFailure()` 最前面短路。此前断网"取不到流"被当成"这首歌坏了"，连跳 3 首。
+- `networkStatusProvider`：`connectivity_plus` + `.distinct()` + **≥1 s 防抖**。切网时插件会连发 3~5 次事件，直接 invalidate 就是请求风暴。
+- 冷启动：CA bundle 与 Hive 打开并行（互不相关）；widget bridge 移到 `runApp` 后 `unawaited`（平台通道往返不该挡首帧）；`diagnostics` 先于 Hive 的次序约束**保留**，并加源码级护栏测试（`test/main_startup_order_test.dart`）——这类"语句顺序"用运行时测试守不住，只能扫源码。
+- 教训：**审计报告里的"P0=0"不等于没事做**。真正的收益在"用户能感知但没人报"的地方（返回键要按两次、断网自己跳歌）；它们不会出现在崩溃日志里。
+
+### Y.3 门禁数据（v1.7.0）
+
+- `flutter analyze --no-pub` → 0 issue。
+- `flutter test --no-pub -j 1` 全绿；新增测试：评论 59 条（模型/provider/UI/入口）、三平台评论 42 条、路由/网络/离线/Cookie/桌面/续播 20 余条、年度回顾 25 条、场景 17 条。
+- 红→绿做过 6 处：评论入口、`pushPlayerOnce`、SnackBar 重试、断网不跳曲、网易分页、酷狗签名复算。
+- **环境坑（不是代码问题）**：本机 `flutter test` 会间歇失败于 `sqlite3` 的 native-assets hook（每次从 github.com 下 `sqlite3.x64.windows.dll`，本机 github 直连超时）。表现为几十个含 drift 的测试文件"加载即失败"，重跑即恢复。判断方法：单独跑该文件能过 → 是环境；。建议后续在 CI/本机把 dll 预置或配置 `hooks: sqlite3: source: system`。
+
+### Y.4 已知遗留（本轮未做，已写进 CHANGELOG）
+
+- 长按菜单（`core/widgets/song_actions_sheet.dart`）没加"评论"项：`SongAction` 的派发是纯函数、拿不到 `BuildContext`，要单独设计签名。
+- 年度回顾页的 22 个文案常量仍是英文（卡片已可截图，但未接分享动作）；迁移到 ARB 需要把这批 `const` 改成 `context.l10n`，会牵动一批 `const` 构造，留给下一版。
+- `playlist_picker_sheet` 既有的 "initState 里改 provider" 风险未处理（与本轮无关，但评论入口的测试用替身绕开了它）。
+
+## 阶段 Z：歌词动画时长（自定义 + 每句自适应，2026-12-09）
+
+### Z.1 根因链（两处，缺一不可）
+
+1. Windows：GDI+ 兜底路径的 `DrawContentBlockGdiPlus` 只接 `alpha`，把 `dx/dy/scale/clip` 全丢了，
+   于是除了 `fade` 之外所有过渡都退化成硬切（已在本轮之前修好）。
+2. Android：`FloatingLyricsController.kt` 里 `lyricText/nextText/translationText` 都是 `TextView`，
+   `update()` 只 `setText`，全文件零引用 `lineAnimation/animationDurationMs/reduceMotion` ——
+   **根本没有动画层**；而且 `FloatingLyricsPayload.toJson()` 只发旧 11 个样式键，
+   即使 Kotlin 读了也收不到设置。
+
+### Z.2 方案
+
+* 规则集中到 `lib/core/lyrics/lyrics_transition_duration.dart`（一份实现，两端共用）：
+  `span*0.22 + min(字数,24)*4`，夹到 `[120, min(span*0.35, 600)]`；跳行硬切；手动 0 优先。
+* 帧新增 `transitionDurationMs`（`-1` 不覆盖 / `0` 硬切 / `>0` 该帧时长），
+  浮窗与任务栏各自按自己的设置算一次。
+* `clampAnimationDurationMs` 不再走 `snapDurationMs`（预设只用于 chip 高亮）。
+* studio 的时长区改成「预设 + 自定义输入 + 智能开关」，两个表面独立。
+* Android 新增 `FloatingLyricsLineAnimator.kt`（19 个 id → 8 类原语），controller 接上解析。
+
+### Z.3 门禁
+
+- `flutter analyze --no-pub` → 0 issue。
+- `flutter test --no-pub -j 1` 全绿；新增 23 条断言（策略 10 / 设置与帧 8 / studio 5）。
+- `flutter build windows --release`、`flutter build apk --release --split-per-abi` 通过。
+- i18n 预算：`total=1495 ≤ 1496`（新文案全部走 ARB，没有新增硬编码中文）。
+
+### Z.4 教训
+
+- **同一个功能在两条渲染/表现路径上实现时，参数签名不一致就是隐患**：GDI+ 少 4 个参数，
+  用户看到的是"完全没效果"，日志里却是 `active=true`。以后新增过渡属性必须两条路径同时加，
+  并在 `[paint]`/`[frame]` 这类诊断行里把参数打出来。
+- **"设置没生效"要先分三层查**：Dart 有没有发 → 通道有没有带 → 原生长没有收。
+  这次 Android 卡在第二层（payload 冻结在旧 11 键），只看 Kotlin 会误判成"已实现"。
+- 时长的"最优值"不是常数而是**该句可用时间的函数**；把它写成纯函数（带边界表）后，
+  10 条单元测试就能把"太快/太慢/挡住歌词"三种抱怨都钉住。
+
+### Z.5 追加：染色末字染不满（同日）
+
+- 根因：GDI+ 路径「字形平移」与「染色裁切」用了两套左边界，progress=1 时右边界少一段居中留白
+  （320 宽约 35px ≈ 2-2.5 字），每句固定少这么多，所以与句长无关。
+- 教训：**同一个几何量在两条路径里各算一次，早晚会分叉**。这次把左边界收敛成 `GlyphLeft()`，
+  平移和裁切都调它；以后新增「按进度绘制」的效果（描边、发光、渐变）都必须复用它。
+- 第二层保险：Dart 在距下一句 80ms 内直接把 progress 判成 1.0 —— 即使原生外推被打断
+  （暂停、掉帧、换行先到），末字也一定染满。
+
+### Z.6 刷新率：Direct2D 从未启用 + 逐帧重建字形（同日）
+
+- 最大的发现不是"渲染慢"，而是 **`Initialize()` 里把渲染器写死成 GDI+，`D2D1CreateFactory` 一次都没调用**。
+  代码里那条"Direct2D 降级"分支因此是死代码，日志永远显示 gdiplus 却没有任何 reason。
+- 教训：**"有 fallback" 不等于 "主路径跑过"**。任何 fallback 分支都必须有一条日志证明主路径曾经成功，
+  否则它只是让 bug 静音。这次补了 `[renderer] d2d|gdiplus reason=HRESULT` 与首帧空白守卫。
+- 第二个教训：**逐帧重建字形轮廓**是 CJK 场景的隐形税。按行缓存 GraphicsPath / TextLayout 后，
+  每帧从"十几次路径填充 + 一次整形"降到"1~3 次填充"。
+- 第三个教训：诊断日志本身可以是性能问题（每行一次 fopen/fclose）。限流 120 行/秒。

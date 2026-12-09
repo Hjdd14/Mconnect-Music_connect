@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../../../../core/diagnostics/diagnostics_service.dart';
 import '../../../../core/lyrics/lyrics_animation_catalog.dart';
 import '../../../../core/lyrics/lyrics_overlay_config.dart';
 import '../../../../core/lyrics/lyrics_overlay_frame.dart';
 import '../../../../core/lyrics/lyrics_overlay_sink.dart';
+import '../../../../core/lyrics/lyrics_transition_duration.dart';
 import '../../../../lyrics/lyrics_progress.dart';
 import '../../../../lyrics/models/lyrics_line.dart';
 import '../../../player/presentation/providers/lyrics_offset_provider.dart';
@@ -171,6 +173,9 @@ class FloatingLyricsNotifier extends StateNotifier<FloatingLyricsSettings> {
     ),
   );
 
+  Future<void> setSmartAnimationDuration(bool value) =>
+      apply((s) => s.copyWith(smartAnimationDuration: value));
+
   Future<void> setEasing(LyricsEasing value) =>
       apply((s) => s.copyWith(easing: value));
 
@@ -308,6 +313,11 @@ class FloatingLyricsSyncController {
       <LyricsOverlaySink, String>{};
   FloatingLyricsPayload? _lastPayload;
   String? _lastNativeSignature;
+  // 诊断用：只记"行变了"和"推送失败"两类事件，避免每 200ms 刷屏。
+  int _loggedFloatingLine = -1;
+  int _loggedTaskbarLine = -1;
+  // 上一帧推出去的行号：用来识别"用户拖动进度条导致的跳行"（要硬切）。
+  int _lastPushedLine = -1;
   String? _lastTaskbarSignature;
   int _syncGeneration = 0;
   int _frameRevision = 0;
@@ -524,6 +534,10 @@ class FloatingLyricsSyncController {
     String? artistName,
     String? albumName,
     String? coverUrl,
+    // 每句自适应过渡时长（见 core/lyrics/lyrics_transition_duration.dart）。
+    bool smartDuration = false,
+    int manualDurationMs = 0,
+    int previousLineIndex = -1,
   }) {
     final progress = _songProgress(position, songDuration);
     if (document == null || document.lines.isEmpty) {
@@ -557,7 +571,16 @@ class FloatingLyricsSyncController {
     final active = lines[index];
     final nextIndex = _nextVisibleIndex(lines, index);
     final next = nextIndex >= 0 ? lines[nextIndex] : null;
+    final transitionDuration = LyricsTransitionDuration.resolve(
+      smart: smartDuration,
+      manualMs: manualDurationMs,
+      lineStart: active.timestamp,
+      nextStart: next?.timestamp,
+      text: active.text,
+      lineIndexDelta: previousLineIndex < 0 ? 1 : index - previousLineIndex,
+    );
     return LyricsOverlayFrame(
+      transitionDurationMs: transitionDuration,
       text: active.text,
       translation: active.translation,
       nextText: next?.text ?? '',
@@ -758,6 +781,26 @@ class FloatingLyricsSyncController {
       artistName: song?.artistNames,
       albumName: song?.album?.name,
       coverUrl: song?.coverUrl,
+      // 每句自适应：浮窗与任务栏各有一套设置，所以两边各算一次时长。
+      smartDuration: settings.smartAnimationDuration,
+      manualDurationMs: settings.animationDurationMs,
+      previousLineIndex: _lastPushedLine,
+    ).copyWith(highlightRate: payload.highlightRate);
+    final taskbarFrame = frameFor(
+      lyrics,
+      position,
+      highlightPosition: estimated,
+      songDuration: playerState.duration,
+      isPlaying: playerState.isPlaying,
+      hasSong: song != null,
+      revision: revision,
+      songTitle: song?.name,
+      artistName: song?.artistNames,
+      albumName: song?.album?.name,
+      coverUrl: song?.coverUrl,
+      smartDuration: taskbarSettings.smartAnimationDuration,
+      manualDurationMs: taskbarSettings.animationDurationMs,
+      previousLineIndex: _lastPushedLine,
     ).copyWith(highlightRate: payload.highlightRate);
     var pushedAny = false;
 
@@ -805,9 +848,9 @@ class FloatingLyricsSyncController {
       }
     } else if (_taskbarSinks.isNotEmpty) {
       final config = taskbarSettings.toOverlayConfig();
-      final signature = _taskbarSignature(frame, config);
+      final signature = _taskbarSignature(taskbarFrame, config);
       if (_lastTaskbarSignature != signature) {
-        final pushed = await _pushTaskbar(frame, config);
+        final pushed = await _pushTaskbar(taskbarFrame, config);
         if (syncGeneration == _syncGeneration) {
           _lastTaskbarSignature = signature;
           if (pushed) {
@@ -820,6 +863,7 @@ class FloatingLyricsSyncController {
 
     if (pushedAny && syncGeneration == _syncGeneration) {
       _frameRevision = revision;
+      _lastPushedLine = frame.lineIndex;
     }
   }
 
@@ -841,11 +885,42 @@ class FloatingLyricsSyncController {
     for (final sink in _floatingSinks) {
       if (_configuredSignatures[sink] != configSignature) {
         final configured = await sink.configure(config);
+        // 诊断：把"真正发出去的动画参数"和"原生有没有接受"记进日志。
+        // 用户说"选了动画没效果"时，这两行就能区分
+        //   ① 参数没送到（行里显示的是默认值/旧值）
+        //   ② 送到了但原生拒绝（configure=false）
+        DiagnosticsService.instance.record(
+          'lyrics',
+          'floating_configure',
+          data: {
+            'line_animation': config.lineAnimation.id,
+            'duration_ms': config.animationDurationMs,
+            'easing': config.easing.id,
+            'window_animation': config.windowAnimation.id,
+            'reduce_motion': config.reduceMotion,
+            'enabled': config.enabled,
+            'accepted': configured,
+          },
+        );
         if (configured) {
           _configuredSignatures[sink] = configSignature;
         }
       }
-      if (await sink.update(frame, config)) pushed = true;
+      final updated = await sink.update(frame, config);
+      if (updated) pushed = true;
+      if (!updated || frame.lineIndex != _loggedFloatingLine) {
+        _loggedFloatingLine = frame.lineIndex;
+        DiagnosticsService.instance.record(
+          'lyrics',
+          'floating_update',
+          data: {
+            'line_index': frame.lineIndex,
+            'text': frame.text,
+            'revision': frame.revision,
+            'accepted': updated,
+          },
+        );
+      }
     }
     return pushed;
   }
@@ -859,11 +934,37 @@ class FloatingLyricsSyncController {
     for (final sink in _taskbarSinks) {
       if (_configuredSignatures[sink] != configSignature) {
         final configured = await sink.configure(config);
+        DiagnosticsService.instance.record(
+          'lyrics',
+          'taskbar_configure',
+          data: {
+            'line_animation': config.lineAnimation.id,
+            'duration_ms': config.animationDurationMs,
+            'easing': config.easing.id,
+            'reduce_motion': config.reduceMotion,
+            'enabled': config.enabled,
+            'accepted': configured,
+          },
+        );
         if (configured) {
           _configuredSignatures[sink] = configSignature;
         }
       }
-      if (await sink.update(frame, config)) pushed = true;
+      final updated = await sink.update(frame, config);
+      if (updated) pushed = true;
+      if (!updated || frame.lineIndex != _loggedTaskbarLine) {
+        _loggedTaskbarLine = frame.lineIndex;
+        DiagnosticsService.instance.record(
+          'lyrics',
+          'taskbar_update',
+          data: {
+            'line_index': frame.lineIndex,
+            'text': frame.text,
+            'revision': frame.revision,
+            'accepted': updated,
+          },
+        );
+      }
     }
     return pushed;
   }
@@ -896,7 +997,17 @@ class FloatingLyricsSyncController {
           ? _ref.read(floatingLyricsProvider).toOverlayConfig()
           : _ref.read(taskbarLyricsProvider).toOverlayConfig();
       await sink.configure(config);
-      if (await sink.preview(request)) handled = true;
+      final previewed = await sink.preview(request);
+      if (previewed) handled = true;
+      DiagnosticsService.instance.record(
+        'lyrics',
+        'preview',
+        data: {
+          'surface': sink.surface.name,
+          'animation': request.animation.id,
+          'handled': previewed,
+        },
+      );
     }
     return handled;
   }
@@ -993,7 +1104,10 @@ class FloatingLyricsSyncController {
 /// How often the played-progress highlight is re-evaluated while playing. The
 /// player state itself only advances once per second, so this driver keeps the
 /// sweep smooth using [LyricsProgressEstimator].
-const _sweepInterval = Duration(milliseconds: 200);
+// 原生会在两个锚点之间用 highlightRate 外推，但外推的起点越稀疏，换行附近
+// 的"追不上"越明显。100ms 让染色更贴住播放位置；通道消息很小（十几个字段），
+// 10Hz 的开销可以忽略。
+const _sweepInterval = Duration(milliseconds: 100);
 
 /// Line span assumed when the next line is unknown, same as [playedFraction].
 const _fallbackLineDuration = Duration(seconds: 4);

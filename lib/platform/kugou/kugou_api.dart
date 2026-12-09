@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/network/platform_http.dart';
@@ -58,6 +59,37 @@ class KugouApi {
   String? get dfid => _dfid;
   String? get mid => _mid;
   String? get uuid => _uuid;
+
+  /// 实际发送用的设备 mid。
+  ///
+  /// 取流接口能容忍占位值 `'mid'`，评论接口不能：`/mcomment/v1/cmtlist` 会把
+  /// 非十进制 mid 当非法参数回 `err_code=10002`（实测见
+  /// docs/research/2026-11-18-comments-kugou.md §5.2）。所以这里懒生成一次并
+  /// 落回 [_mid]：[KugouPlatform.saveSession] 会把非空 mid 随会话 cookie 一起
+  /// 持久化，[KugouPlatform.restoreSession] 再注回 —— 沿用现有的存储注入通道，
+  /// 没有新增存储层。
+  String get _effectiveMid => _mid ??= _generateMid();
+
+  static const int _midAttempts = 8;
+
+  /// `mid = BigInt('0x' + md5(guid)).toString()`，与酷狗客户端同一推导。
+  ///
+  /// 128 位 md5 值有约 29% 的概率不足 39 位（小于 1e38），而客户端实测值都是
+  /// 39 位，所以重摇到 39 位为止：这样 [mid] 的形态与真实设备一致，测试也能
+  /// 断言固定位数而不是「大约 38/39 位」。
+  String _generateMid() {
+    var mid = '';
+    for (var attempt = 0; attempt < _midAttempts; attempt++) {
+      final guid = const Uuid().v4();
+      mid = BigInt.parse(
+        md5.convert(utf8.encode(guid)).toString(),
+        radix: 16,
+      ).toString();
+      if (mid.length == 39) return mid;
+    }
+    // 8 次都不到 39 位的概率约 5e-5；真碰上就左补 0，服务端只要求十进制串。
+    return mid.padLeft(39, '0');
+  }
   KugouPlaybackClient get clientMode => _clientMode;
   String get clientModeName =>
       _clientMode == KugouPlaybackClient.lite ? 'lite' : 'android';
@@ -381,12 +413,12 @@ class KugouApi {
     final secret = lite
         ? '185672dd44712f60bb1736df5a377e82'
         : '57ae12eb6890223e355ccfcb74edf70d';
-    final mid = _mid ?? 'mid';
+    final mid = _effectiveMid;
     return md5.convert(utf8.encode('$hash$secret$appid$mid$userid')).toString();
   }
 
   String _privateTrackerKey(String hash, {required String userid}) {
-    final mid = _mid ?? 'mid';
+    final mid = _effectiveMid;
     return md5
         .convert(
           utf8.encode('${hash}185672dd44712f60bb1736df5a377e823116$mid$userid'),
@@ -799,7 +831,7 @@ class KugouApi {
         'srcappid': 2919,
         'clientver': isLite ? 11440 : 20000,
         'clienttime': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        'mid': _mid ?? 'mid',
+        'mid': _effectiveMid,
         'uuid': _uuid ?? 'uuid',
         'dfid': _dfid ?? '-',
         'appid': isLite ? 3116 : 1005,
@@ -807,6 +839,46 @@ class KugouApi {
         if (_userid != null) 'userid': _userid,
         'platid': 4,
       },
+    );
+    return _decodeResponse(res.data);
+  }
+
+  // --- Comments ---
+
+  /// 歌曲评论池的固定 code（歌曲 fc4be…、专辑 94f1…、歌单 ca53… 各不相同）。
+  static const String _songCommentCode = 'fc4be23b4e972707f36b8a828a93ba8a';
+
+  /// 歌曲评论列表（POST /mcomment/v1/cmtlist，匿名可读）。
+  ///
+  /// [mixSongId] 是 mixsongid（= album_audio_id，纯数字），**不是** 32 位 hash：
+  /// 传 hash 或 audio_id 一律 err_code=10002（实测见
+  /// docs/research/2026-11-18-comments-kugou.md §2）。hash→mixsongid 的反查在
+  /// KugouPlatform.resolveCommentTarget 里做，别在这里偷偷再查一次。
+  ///
+  /// 参数全部交给 [_signedAndroidParams] 签名：服务端要求签名覆盖**实际发送的
+  /// 每一个参数**，多带一个或漏带一个都是 20006 invalid signature，所以这里不
+  /// 给调用方留追加键的口子。
+  Future<Map<String, dynamic>> songComments(
+    num mixSongId, {
+    int page = 1,
+    int pageSize = 30,
+  }) async {
+    final params = _signedAndroidParams({
+      'ver': 6,
+      'mixsongid': mixSongId,
+      'p': page < 1 ? 1 : page,
+      // 50 是服务端自己的上限（pagesize=100 仍只回 50 条），本地先夹紧，
+      // 免得调用方按「我请求了 100 条」去算分页。
+      'pagesize': pageSize.clamp(1, 50),
+      'need_show_image': 1,
+      'show_classify': 1,
+      'show_hotword_list': 1,
+      'extdata': '0',
+      'code': _songCommentCode,
+    });
+    final res = await _dio.post(
+      KugouEndpoints.songComments,
+      queryParameters: params,
     );
     return _decodeResponse(res.data);
   }
@@ -1090,7 +1162,9 @@ class KugouApi {
     final isLite = client == KugouPlaybackClient.lite;
     final all = <String, dynamic>{
       'dfid': _dfid ?? '-',
-      'mid': _mid ?? 'mid',
+      // 评论接口的硬前置：mid 必须是 39 位十进制串，占位值 'mid' 会被判非法
+      // （err_code=10002）。老接口一直容忍占位值，所以这一行同时兼顾两边。
+      'mid': _effectiveMid,
       'uuid': _uuid ?? '-',
       'appid': isLite ? 3116 : 1005,
       'clientver': isLite ? 11440 : 20489,
@@ -1111,6 +1185,9 @@ class KugouApi {
     final isLite = (client ?? _clientMode) == KugouPlaybackClient.lite;
     final all = <String, dynamic>{
       'dfid': _dfid ?? '-',
+      // web 形态的 mid 保持占位值：扫码登录实测就接受 'mid'，而 web 的 mid 语义
+      // 与 android 的 39 位十进制不同（登录测试逐字断言了 'mid'），换掉会改变
+      // 扫码登录请求的指纹 —— 不在评论这条改动范围内，别顺手统一。
       'mid': _mid ?? 'mid',
       'uuid': _uuid ?? '-',
       'appid': isLite ? 3116 : 1005,

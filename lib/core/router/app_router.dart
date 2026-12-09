@@ -17,7 +17,10 @@ import '../../features/backup/presentation/pages/backup_page.dart';
 import '../../features/new_songs/presentation/pages/new_songs_page.dart';
 import '../../features/toplist/presentation/pages/toplists_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
+import '../../features/discovery/domain/listening_scene.dart';
 import '../../features/discovery/presentation/pages/rankings_page.dart';
+import '../../features/discovery/presentation/pages/scene_songs_page.dart';
+import '../../features/stats/presentation/pages/yearly_review_page.dart';
 import '../../features/discovery/presentation/pages/recommendations_page.dart';
 import '../../features/discovery/presentation/desktop/discovery_desktop_page.dart';
 import '../../features/discovery/presentation/desktop/recommendations_desktop_page.dart';
@@ -296,6 +299,28 @@ GoRouter createAppRouter({
             path: '/new-songs',
             pageBuilder: (context, state) =>
                 _appLeafPage(state, const NewSongsPage()),
+          ),
+          GoRoute(
+            path: '/scene/:id',
+            // 未知 id 直接回发现页：listeningSceneById 故意返回 null 而不是
+            // 兜底成第一个场景（与 PlatformType.tryParse 不肯默认网易云同一个教训）。
+            redirect: (context, state) => listeningSceneById(
+                  state.pathParameters['id'],
+                ) ==
+                    null
+                ? '/'
+                : null,
+            pageBuilder: (context, state) => _appLeafPage(
+              state,
+              SceneSongsPage(
+                scene: listeningSceneById(state.pathParameters['id'])!,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/yearly-review',
+            pageBuilder: (context, state) =>
+                _appLeafPage(state, const YearlyReviewPage()),
           ),
           GoRoute(
             path: '/backup',

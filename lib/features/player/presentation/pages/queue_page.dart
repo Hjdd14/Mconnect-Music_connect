@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../l10n/l10n.dart';
 import '../../../../models/song.dart';
 import '../providers/player_provider.dart';
 
@@ -34,6 +36,13 @@ class QueuePage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('播放队列'),
         actions: [
+          // 空队列没有可追加的"相似歌曲"种子：没有当前歌，按钮不出现。
+          if (queue.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.auto_awesome_outlined),
+              tooltip: context.l10n.queuePlaySimilar,
+              onPressed: () => unawaited(_extendWithSimilar(context, ref)),
+            ),
           // 空队列没有可清空的东西：按钮不出现，而不是出现后必然失败。
           if (queue.isNotEmpty)
             IconButton(
@@ -98,6 +107,22 @@ class QueuePage extends ConsumerWidget {
   }
 
   /// 清空是破坏性且不可撤销的（会停止播放），所以必须二次确认。
+  /// 追加"和当前歌相似"的若干首到队列末尾（v1.7.0）。
+  ///
+  /// 只做追加，不打断播放：`extendQueueWithSimilar` 只改队列，不碰音频控制器。
+  /// 加不进去（艺人名为空、搜索失败、结果全在队列里）时也要说话 —— 静默的
+  /// 按钮和坏掉的按钮对用户是一回事。
+  Future<void> _extendWithSimilar(BuildContext context, WidgetRef ref) async {
+    final added = await ref.read(playerProvider.notifier).extendQueueWithSimilar();
+    if (!context.mounted) return;
+    showInfoSnackBar(
+      context,
+      added > 0
+          ? context.l10n.queuePlaySimilarAdded(added)
+          : context.l10n.queuePlaySimilarEmpty,
+    );
+  }
+
   Future<void> _confirmClear(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,

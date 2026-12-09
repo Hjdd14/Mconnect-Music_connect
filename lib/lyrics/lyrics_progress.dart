@@ -156,6 +156,9 @@ class LyricsProgressEstimator {
 /// Unlike [playedCharacterCount] this keeps the fraction of the character being
 /// sung, which is what lets the highlight sweep smoothly instead of jumping a
 /// whole character at a time.
+/// 距离下一句还有这么短时，直接判定「这一句已经唱完」。
+const int kSweepCompleteLeadMs = 80;
+
 double playedFraction(
   LyricsLine line,
   Duration position, {
@@ -211,7 +214,12 @@ double playedFraction(
       : start + fallbackLineDuration;
   final total = (end - start).inMilliseconds;
   if (total <= 0) return 1;
-  return ((position - start).inMilliseconds / total).clamp(0.0, 1.0);
+  final elapsed = (position - start).inMilliseconds;
+  // 末字保满：最后一个锚点通常落在换行前 200ms 左右，靠原生外推才追到 1.0。
+  // 一旦外推被打断（暂停、掉帧、换行先到），最后 1-3 个字就永远染不满。
+  // 这里把「距下一句 80ms 以内」直接判成完成，视觉上就是整句染完再换行。
+  if (elapsed >= total - kSweepCompleteLeadMs) return 1;
+  return (elapsed / total).clamp(0.0, 1.0);
 }
 
 /// Smoothed progress-per-millisecond, used to keep the native overlay sweeping

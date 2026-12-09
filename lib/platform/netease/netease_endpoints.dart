@@ -98,6 +98,34 @@ class NeteaseEndpoints {
   static const String loginCellphone = '/api/login/cellphone';
 
   // ---------------------------------------------------------------------------
+  // 评论（歌曲线程）
+  // ---------------------------------------------------------------------------
+
+  /// 歌曲评论线程前缀，拼 songId 使用：`/api/v1/resource/comments/R_SO_4_{songId}`。
+  ///
+  /// 实测（2026-11-18，匿名无 Cookie，见
+  /// `docs/research/2026-11-18-comments-netease.md`）：HTTP 200 / `code:200`，
+  /// 返回 `comments[]` + `hotComments[]`（**只有 offset=0 那页有**）+ `total`
+  /// + `more`。两条硬限制必须由调用方钳住，服务端不会报错：
+  ///
+  /// * `limit > 100` **静默回退成 20 条**（不是钳到 100）；
+  /// * `offset > 1000` 一律返回空数组且 `more:false`。
+  ///
+  /// **参数一律走 query**：放 body 且缺 `Content-Type:
+  /// application/x-www-form-urlencoded` 时 body 被整体丢弃，回落到
+  /// `offset=0`/`limit=10`，HTTP 照样 200 —— 不报错、只是永远第一页，是最难
+  /// 排查的一类故障（`probe10.mjs` 八组对照）。
+  static const String songComments = '/api/v1/resource/comments/R_SO_4_';
+
+  /// 发歌曲评论。参数 `threadId=R_SO_4_{songId}` / `content` /
+  /// `csrf_token`（取 Cookie 里的 `__csrf`），同样走 query。
+  ///
+  /// 匿名恒返回 `{"code":301}`（未登录）且 `message`/`msg` 都是 `null` ——
+  /// 响应体没有任何可读文案，只能自己映射；参数根本没解析到才是
+  /// `{"code":400,"message":"参数错误"}`。
+  static const String addSongComment = '/api/v1/resource/comments/add';
+
+  // ---------------------------------------------------------------------------
   // Web 页面地址（非 API，但同样属于"不要内联"的常量）
   // ---------------------------------------------------------------------------
 

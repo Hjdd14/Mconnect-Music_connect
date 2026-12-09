@@ -1,0 +1,33 @@
+{
+  "code": 0,
+  "data": [
+    {
+      "id": 8136,
+      "mid": "001fsNdn1zuZnA",
+      "name": "我不难过",
+      "title": "我不难过",
+      "interval": 320,
+      "album": {
+        "id": 585,
+        "mid": "004VSvF52mQoQp",
+        "name": "未完成",
+        "title": "未完成"
+      },
+      "singer": [
+        {
+          "id": 109,
+          "mid": "001pWERg3vFgg8",
+          "name": "孙燕姿",
+          "title": "孙燕姿"
+        }
+      ],
+      "file": {
+        "media_mid": "000ao2Na47ZtsG",
+        "size_320mp3": 12819004
+      }
+    }
+  ],
+  "url": {
+    "8136": "ws.stream.qqmusic.qq.com/C100001fsNdn1zuZnA.m4a?fromtag=38"
+  }
+}

@@ -12,6 +12,7 @@ import '../../../../models/platform_type.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../providers/playlist_recommendations_provider.dart';
+import '../widgets/scene_chips.dart';
 
 class DiscoveryScreen extends ConsumerStatefulWidget {
   const DiscoveryScreen({super.key});
@@ -104,6 +105,13 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 16),
+              // 场景入口（v1.7.0）：一组场景 = 一组真实可搜关键词，不需要后端。
+              // 放在三张入口卡片之下、歌单推荐之上 —— 它是"不知道听什么"时的
+              // 第一个答案，比"歌单推荐"更轻。
+              SceneChips(
+                onSceneTap: (scene) => context.push('/scene/${scene.id}'),
               ),
               const SizedBox(height: 16),
               Row(

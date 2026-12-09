@@ -101,7 +101,7 @@ void main() {
     );
     // The taskbar default 200 ms is offered.
     expect(
-      find.byKey(const ValueKey<String>('lyrics-studio-duration-200')),
+      find.byKey(const ValueKey<String>('lyrics-studio-duration-taskbar-200')),
       findsOneWidget,
     );
     // Reduce motion is a shared behaviour switch, so both surfaces show it.
@@ -470,6 +470,117 @@ void main() {
     expect(container.read(taskbarLyricsProvider).reduceMotion, isTrue);
     expect(find.text(_reduceMotionHint), findsOneWidget);
   });
+
+  testWidgets("自定义时长：输入 237 会写进 provider 并关掉智能", (tester) async {
+    await _pumpStudio(tester, wrap());
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LyricsStudio)),
+    );
+    // 默认是智能模式。
+    expect(
+      container.read(floatingLyricsProvider).smartAnimationDuration,
+      isTrue,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      "237",
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    final settings = container.read(floatingLyricsProvider);
+    expect(settings.animationDurationMs, 237);
+    expect(
+      settings.smartAnimationDuration,
+      isFalse,
+      reason: "手动填了数字就代表用户自己选了时长，智能模式必须让位",
+    );
+  });
+
+  testWidgets("自定义时长：超界输入被夹紧到 0–1000", (tester) async {
+    await _pumpStudio(tester, wrap());
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LyricsStudio)),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      "9999",
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(container.read(floatingLyricsProvider).animationDurationMs, 1000);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      "-5",
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(container.read(floatingLyricsProvider).animationDurationMs, 0);
+  });
+
+  testWidgets("非法输入不会被当成 0 写进去", (tester) async {
+    await _pumpStudio(tester, wrap());
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LyricsStudio)),
+    );
+    final before = container.read(floatingLyricsProvider).animationDurationMs;
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      "abc",
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(container.read(floatingLyricsProvider).animationDurationMs, before);
+    expect(find.text("请输入 0 到 1000 之间的数字"), findsOneWidget);
+  });
+
+  testWidgets("点预设 chip 会同时关掉智能时长", (tester) async {
+    await _pumpStudio(tester, wrap());
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LyricsStudio)),
+    );
+    expect(
+      container.read(floatingLyricsProvider).smartAnimationDuration,
+      isTrue,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>("lyrics-studio-duration-floating-300")),
+    );
+    await tester.pumpAndSettle();
+
+    final settings = container.read(floatingLyricsProvider);
+    expect(settings.animationDurationMs, 300);
+    expect(settings.smartAnimationDuration, isFalse);
+  });
+
+  testWidgets("智能时长开关直接写进 provider，两个表面各自独立", (tester) async {
+    await _pumpStudio(tester, wrap());
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LyricsStudio)),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>("lyrics-studio-smart-duration-floating")),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      container.read(floatingLyricsProvider).smartAnimationDuration,
+      isFalse,
+    );
+    expect(
+      container.read(taskbarLyricsProvider).smartAnimationDuration,
+      isTrue,
+      reason: "两个表面各有各的开关，不能互相影响",
+    );
+  });
+
 }
 
 const String _reduceMotionHint = '当前已开启「减少动态效果」，动画选择不会生效';
@@ -540,4 +651,5 @@ class _MemoryTaskbarNotifier extends TaskbarLyricsNotifier {
 Future<void> _noopNativePreview(
   LyricsSurface surface,
   LyricsLineTransition animation,
-) async {}
+) async {
+}

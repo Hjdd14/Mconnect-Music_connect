@@ -163,6 +163,10 @@ class _NeteaseTrialPlaybackApi extends NeteaseApi {
   Future<Map<String, dynamic>> getSongUrl(
     String songId, {
     String level = 'exhigh',
+    // 平台层在"登录态取到试听片段"时会退一步用匿名再要一次（见 getSongUrl 的
+    // 注释）。这个假实现故意对两种请求返回同一份试听响应，于是两条路都失败、
+    // 依旧抛异常 —— 正是下面那条用例要钉的行为。
+    bool anonymous = false,
   }) async {
     return {
       'data': [

@@ -1,5 +1,361 @@
 # Changelog
 
+## 2026-12-09（安装器 3） - 启动器补回图标与版本信息
+
+> 版本仍是 1.7.0+26，安装器覆盖同名文件（19:18，18.92 MB）。
+
+自写的提权启动器原本没有任何资源，资源管理器因此显示成 Windows 默认图标。
+现在 `launcher.rc` 里补了：
+
+- `1 ICON "..\app_icon.ico"` —— 与安装器/应用同一枚图标（含 256x256）；
+- `1 VERSIONINFO` —— 文件属性显示 `Mconnect 安装程序` / `1.7.0` / `Mconnect`。
+
+验证：256x256 的图标字节能在 exe 内找到；`ExtractAssociatedIcon` 取出的就是 Mconnect 图标。
+
+## 2026-12-09（安装器 2） - 自动申请管理员权限 + 绕开 %TEMP% 权限问题
+
+> 版本仍是 1.7.0+26，安装器覆盖同名文件（19:14）。
+
+### 之前为什么装不上
+
+Inno 的 Setup.exe 在**执行任何脚本之前**就要在 `%TEMP%` 建 `is-XXXX.tmp`；这台机器上
+该操作返回 `Error 5`。而 `PrivilegesRequired=admin` 的提权发生在**之后**，所以既不弹 UAC、
+也装不上。把清单强改成 requireAdministrator 又会截断 Inno 的附加数据（19.6MB→883KB）。
+
+### 现在的做法
+
+新增 `installer/launcher/`（30 行 Win32 启动器）：
+
+1. 清单 `requireAdministrator` → **双击即弹 UAC，自动申请管理员**；
+2. 把内嵌的 Inno 安装器释放到 `%ProgramData%\Mconnect\setup`（管理员一定可写）；
+3. 用该目录作 `TMP`/`TEMP` 启动安装器，结束后清理。
+
+构建入口 `installer/build-setup.bat`（ISCC → rc 编资源 → cl 链接）。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| 清单 | `requireAdministrator`（自写清单，未截断） |
+| 体积 | 18.88 MB |
+| 静默安装 | 退出码 **0**，安装完成，**不再出现 Error 5** |
+
+## 2026-12-09（安装器） - 安装必须管理员权限
+
+> 版本仍是 1.7.0+26，安装器覆盖同名文件（18:37）。
+
+### 改动
+
+- `installer/mconnect.iss`：`PrivilegesRequired=lowest` → **`admin`**；
+  安装目录随之变成 `C:\Program Files\Mconnect`；不提供"仅为我安装"的降级选项；
+- `InitializeSetup` 增加 `IsAdminInstallMode` 兜底：非提权时明确提示"需要管理员权限"并退出。
+
+### 为什么不用改清单的方式
+
+用 `mt.exe` 把 Setup.exe 的清单改成 `requireAdministrator` 会把 Inno 追加在 PE 映像后的
+压缩数据截断（19.6 MB → 883 KB），安装器损坏。Inno 6 的官方模型就是"清单 asInvoker +
+运行时 runas 自我提权"，`PrivilegesRequired=admin` 走的就是这条路：双击即请求提权，
+拒绝就无法进入安装向导。
+
+### 旧安装
+
+已装在 `%LOCALAPPDATA%\Programs\Mconnect` 的用户会**沿用旧目录**升级（`UsePreviousAppDir` 默认开启），
+不会出现两份；要迁到 Program Files 请先卸载旧版。
+
+## 2026-12-09（再修） - 任务栏歌词文字消失（GDI+ 构造顺序）
+
+> 版本仍是 1.7.0+26，Windows 产物覆盖同名文件（18:23）。
+
+### 根因
+
+按行缓存改成值成员 `Gdiplus::GraphicsPath` 后，它的构造函数在 `make_unique<Backend>()`
+时执行，而那时 `GdiplusStartup` 还没调用。GDI+ 规定 Startup 之前构造的对象永久无效，
+`AddString` 全部失败 → 文字一个字都画不出；背景用的是临时创建的对象，所以背景正常。
+
+### 修复
+
+- `Initialize()` 顺序改为：`InitializeGdiPlus()` → `make_unique<Backend>()`；
+- `AddString` 失败时输出 `[gdi] AddString status=N`（便于定位）；
+- 恢复 `[renderer] d2d|gdiplus reason=...` 日志。
+
+## 2026-12-09（修复回归） - 预览崩溃 + 任务栏白字消失
+
+> 版本仍是 1.7.0+26，Windows 产物覆盖同名文件（18:16）。
+
+### 1) 点「播放预览」崩溃（0xc0000005 @ mconnect.exe+0x18a54）
+
+- 符号反查：`BuildGdiTextCache + 0x3c4`，指令是销毁 `std::unique_ptr<GraphicsPath>` 时读 vtable；
+- 根因：上一轮为了省 `AddString`，让缓存用 `unique_ptr` 跨帧持有 `GraphicsPath`，
+  预览会反复复用缓存槽位，"替换旧指针"的路径踩到已释放对象；
+- 修复：缓存改成**值成员** `Gdiplus::GraphicsPath` + `Reset()`，不再有堆对象替换。
+
+### 2) 任务栏白字消失、只剩染色
+
+- 根因：缓存把「由 rect 推导的偏移」也缓存了；任务栏重排/滚动后 `rect.left` 变了，
+  字形被画到裁切框外，只剩染色条；
+- 修复：缓存只存路径 + bounds，偏移**每帧现算**；染色条左边界跟随字形（含跑马灯）；
+  同时修掉 D2D 路径里染色裁切没有叠加跑马灯偏移的问题。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| flutter analyze --no-pub | 0 issue |
+| flutter test --no-pub -j 1 | 全绿（2114 passed / 11 skipped） |
+| flutter build windows --release | 通过 |
+
+## 2026-12-09（再补） - 悬浮/任务栏歌词掉帧：Direct2D 真正接上 + 按行缓存
+
+> 版本仍是 1.7.0+26，产物覆盖同名文件（17:50）。
+
+### 根因
+
+1. `Initialize()` 把渲染器硬编码成 GDI+，**全仓库没有一处 `D2D1CreateFactory`** ——
+   Direct2D 从来没被启用过（不是偶发回退）；
+2. GDI+ 每帧重新 `AddString` 造 CJK 字形轮廓、再 `Path.Transform`，浮窗一行文本就是十几次路径填充；
+3. DirectWrite 布局也是逐帧 `CreateTextLayout`；
+4. 诊断日志每行都 `fopen/fwrite/fclose`，直接打在渲染循环里。
+
+### 修复
+
+* GDI+ 按行缓存字形路径（当前行/译文/下一句/旧行 四个槽位），逐帧只做裁切+填充；
+* DirectWrite 布局缓存（上限 8 条），D2D 不再逐帧整形；
+* **启用 Direct2D**：创建 D2D/DWrite 工厂，HRESULT 全部入日志；`MCONNECT_LYRICS_D2D=0` 一键回退；
+* 空白面守卫：D2D 首帧采样，全零则降级 GDI+ 并记录 `blank surface`；
+* trace 限流 120 行/秒 + `[sweep]` 不再逐帧；新增 `[perf]` 帧时统计；
+* Dart 锚点 200ms → 100ms。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| flutter analyze --no-pub | 0 issue |
+| flutter test --no-pub -j 1 | 全绿（2114 passed / 11 skipped） |
+| flutter build windows --release | 通过 |
+| flutter build apk --release --split-per-abi | 三个 ABI 通过 |
+
+## 2026-12-09（补充） - 歌词染色末字染不满（GDI+ 坐标修复）
+
+> 版本仍是 1.7.0+26，产物覆盖同名文件（17:24）。
+
+### 现象
+
+每句歌词染色走到最后 2-2.5 个字就直接换行，最后几个字永远是底色。
+
+### 根因
+
+GDI+ 兜底渲染里，字形被居中平移了 `(layout.Width - bounds.Width)/2`，
+但染色裁切框仍从 `layout.X` 起、宽度取 `bounds.Width * progress` ——
+`progress=1` 时右边界正好少那一段留白（约 35px ≈ 2-2.5 个汉字）。
+Direct2D 路径无此问题，Android 按字符上色也无此问题。
+
+### 修复
+
+* Windows：新增 `GlyphLeft()` 统一「字形左边界」，平移与裁切共用；裁切宽取字形宽；
+  裁切与行矩形求交；顺带修掉 GDI+ 忽略左右对齐的问题。
+* Dart：`playedFraction` 在距下一句 80ms 内直接返回 1.0（末字保满）。
+* Android：`progress >= 0.999` 时整句视为唱完。
+* 新增 `[sweep]` 原生诊断行与 6 条单元测试。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| flutter analyze --no-pub | 0 issue |
+| flutter test --no-pub -j 1 | 全绿（2114 passed / 11 skipped） |
+| flutter build windows --release | 通过 |
+| flutter build apk --release --split-per-abi | 三个 ABI 通过 |
+
+## 2026-12-09 - 歌词动画时长：自定义输入 + 每句自适应（仍为 v1.7.0）
+
+> 本轮不动版本号（仍是 1.7.0+26），产物覆盖同一批文件名。
+
+### 一、用户要什么
+
+1. 时长档位太少 → 要能自己填数字；
+2. 固定时长在快歌里太快、慢歌里太慢 → 要一个按每句长度自适应的智能模式；
+3. Android 端要同样检查一遍，并把时长改成同样的形式。
+
+### 二、查出来什么
+
+| 检查项 | 结论 |
+|---|---|
+| Windows 行切换 | 已修好（GDI+ 兜底补了位移/缩放/擦除） |
+| Android 行切换 | 完全没有实现：FloatingLyricsController.kt 的 update() 只 setText，零引用 lineAnimation/animationDurationMs/reduceMotion |
+| Android 通道 | FloatingLyricsPayload.toJson() 只发旧 11 个样式键，动画设置根本发不出去 |
+| 时长档位 | clampAnimationDurationMs() 调 snapDurationMs()，自定义值会被静默吸附回预设 |
+| 协议 | 帧里没有“每帧时长”字段，想做自适应必须先加 |
+
+### 三、做了什么
+
+Dart / 规则：
+
+* 新增 lib/core/lyrics/lyrics_transition_duration.dart：smart 时按时长与字数算，
+  span*0.22 + min(字数,24)*4，夹到 [120, min(span*0.35, 600)]；跳行（|ΔlineIndex|>1）硬切。
+* FloatingLyricsSettings / TaskbarLyricsSettings 新增 smartAnimationDuration（默认 true，缺键也 true）。
+* clampAnimationDurationMs 改成 clamp(0, 1000)，预设只用于 chip 高亮。
+* 帧新增 transitionDurationMs：-1 不覆盖 / 0 硬切 / >0 该帧时长；浮窗与任务栏各算一次。
+
+Windows 原生：ReadLyricsFrame 解析该键，浮窗与任务栏在 Start() 前按帧覆盖 animator 时长。
+
+Android（并行完成）：新增 FloatingLyricsLineAnimator.kt（302 行，19 个 id → 8 类原语，
+ValueAnimator + 4 种插值，驱动 alpha/translation/scale/rotationY/clipBounds），
+FloatingLyricsController.kt +93 行接上解析与调用；payload 补齐 6 个动画键。
+
+UI：歌词 studio 的“动画时长”改成「预设 chips + 自定义输入（0–1000） + 智能时长开关」，
+两个表面各自独立；新增 7 条 ARB 文案（zh/en）。
+
+### 四、已知取舍
+
+* Android 只有一套 TextView，旧行淡出做不到：fade/fadeThrough 用“新行淡入 / 延后 35% 淡入”模拟；
+  要真正交叉淡出需补 Bitmap 快照层（另开一轮）。
+* glowSoft 的发光用“alpha + 1.03→1 回缩”替代。
+* flip 用 scale 实现，不是 rotationY。
+
+### 五、门禁
+
+| 项 | 结果 |
+|---|---|
+| flutter analyze --no-pub | 0 issue |
+| flutter test --no-pub -j 1 | 全绿（新增 23 条断言：时长策略 10、设置/帧 8、studio 5） |
+| flutter build windows --release | 通过 |
+| flutter build apk --release --split-per-abi | 三个 ABI 通过 |
+
+细节见 docs/2026-12-09-lyrics-duration.md。
+
+## 2026-11-18 - v1.7.0（三平台评论区 + 桌面/网络体验优化 + 队列续播）
+
+> 本轮**只有一个版本号**：`1.7.0+26`（build 25 → 26，A/B 加权后 versionCode 仍单调递增，覆盖安装不掉档）。
+
+### 版本与产物
+
+| 项 | 值 |
+|---|---|
+| 版本 | `1.7.0+26` |
+| Windows 安装器 | `build\dist\Mconnect-Setup-1.7.0.exe`（18.62 MB；exe 资源 FileVersion/ProductVersion = `1.7.0+26`） |
+| Windows 便携版 | `build\dist\Mconnect-1.7.0-win64-portable.zip`（23.21 MB，已排除 `tmp` 与 `.mconnect_data`） |
+| Android | `Mconnect-1.7.0-arm64-v8a.apk` 34.57 MB / `Mconnect-1.7.0-armeabi-v7a.apk` 31.26 MB / `Mconnect-1.7.0-x86_64.apk` 37.20 MB（`--split-per-abi`，**不用** universal） |
+
+**Android 实际 versionCode（分包加权，已用 aapt2 读包确认）**：
+
+| 产物 | versionCode | 上一版 | 结论 |
+|---|---|---|---|
+| `app-arm64-v8a-release.apk` | `2026` | 2010 | 升级，可覆盖安装 |
+| `app-armeabi-v7a-release.apk` | `1026` | 1010 | 升级，可覆盖安装 |
+| `app-x86_64-release.apk` | `4026` | 4010 | 升级，可覆盖安装 |
+
+> 三个包都**不能**用 universal 包覆盖（universal 的 versionCode 只有 26），要装 universal 必须先卸载。
+
+### 一、三平台评论区（本轮主体）
+
+调研结论见 `docs/research/`（6 份文档 + 可复跑探针），实现如下：
+
+| 平台 | 读评论 | 发评论 | 关键约束 |
+|---|---|---|---|
+| 网易云 | ✅ 匿名可读（零加密、零登录） | ✅ 需登录（匿名服务端恒 `code:301`） | 参数**必须走 query**：放 body 时若缺 `Content-Type: application/x-www-form-urlencoded` 会被静默丢弃、回落首页 10 条；`limit` 上限 100、`offset` 上限 1000（单曲最多约 1100 条） |
+| QQ音乐 | ✅ 匿名可读 | ⛔ 本轮只读（写入需 `uin`+`qqmusic_key` 与签名，接口已记录） | `BizId` 必须是**数字 songid** 的字符串；传 songmid 不报错、只回空列表（已做静默失败检测）；单页上限 25；热门不分页 |
+| 酷狗 | ✅ 匿名可读 | ⛔ 本轮只读（写入需 token + `key` 签名，接口已记录） | 评论按 `mixsongid`(=`album_audio_id`) 索引，不是 hash；签名复用项目既有 `_androidSignature`；单页上限 50 |
+
+实现要点：
+- `MusicPlatform` 新增能力位 `supportsComments` / `supportsCommentPosting` 与 `getComments / postComment / resolveCommentTarget`，默认**抛 `UnsupportedActionException`**（绝不返回空列表假装"这首歌没评论"）。
+- 新增 `MusicComment` / `CommentPage` 共享模型、`CommentTargetCache`（LRU 512 + 同 key 单飞，QQ 的 songmid→songid、酷狗的 hash→mixsongid 都走它）。
+- 新增评论弹层：热门 / 最新双 tab、滚动自动翻页、空态、错误态+重试、未登录禁用输入并给登录入口、发送失败带重试、提交中禁用防连点。
+- 入口两处：播放页图标组、播放页「更多」菜单。
+- 设置页「播放」组新增两个开关：**评论入口**（默认开，关闭后零请求）、**允许发表评论**（默认关，只能看）。
+- 头像 `http://` 统一升 `https://`（QQ 的 `thirdqq.qlogo.cn` 会静默白图）。
+- **酷狗 mid 兜底修复**：`KugouApi` 里 5 处 `_mid ?? 'mid'` 收敛为 `_effectiveMid`（`BigInt('0x'+md5(guid)).toString()`，39 位十进制并持久化）。字面量 `'mid'` 取流能过、评论接口直接 `10002`。
+
+### 二、桌面端与网络体验（审计 P1）
+
+- **桌面播放栏不再堆叠 `/player`**：新增 `pushPlayerOnce(context)`，替换桌面播放栏、桌面浮层面板共 4 处裸 `push`，迷你胶囊也改用同一实现（保留它自己的 `_pushInFlight` 连点守卫）。修掉"桌面端点两次、按一次返回没反应"。
+- **动作级失败可重试**：播放失败、加歌单失败等改为带 `SnackBarAction` 的重试提示（`snackbar_helper` 里补了约定注释：页面级失败用 `AsyncStateView.onRetry`，动作级失败必须带 action）。
+- **断网不再"自己跳歌"**：`PlayerNotifier` 注入 `isOnline`，`_canSkipAfterPlaybackFailure()` 在离线时**短路**（之前断网会连跳最多 3 首，用户看到的是播放器发疯而不是网络断了）。
+- **全局网络状态**：新增 `networkStatusProvider`（`connectivity_plus`，`distinct` + ≥1 s 防抖，防切网请求风暴）。断开只记诊断，恢复只重取白名单里的推荐/歌单推荐，不做全站 invalidate。
+- **冷启动并行**：CA bundle 加载与 Hive 打开改为并行（两者无依赖）；home-screen widget bridge 的初始化移到 `runApp` 之后 `unawaited`（它要平台通道往返，不该挡第一帧）。`diagnostics` 先于 Hive 的既有次序约束**保留**，并有源码级护栏测试防止再退回去。
+- **Cookie 解析统一**：新增 `core/network/cookie_utils.dart`，剔除 `Path/Domain/Expires/Secure/HttpOnly/SameSite` 属性段。此前网易侧不剔除，用户粘贴浏览器 Cookie 会把 `Expires=Wed, 21 Oct...` 永久写进请求头。
+- **登录失败文案**：网易 `sendPhoneCode`/`loginByPhone` 两处 `e.toString()` → `apiExceptionOf(e).message`（不再把 `DioException [connection error]: ...` 直接甩给用户）。
+- **桌面回归网**：`desktop_song_table`（原 0.9% 覆盖）、`desktop_player_bar`（原 **0.0%**）补上冒烟测试，含懒加载与回收断言。
+
+### 三、字体统一 / 歌词动画 / 进度条（2026-12-03 用户反馈）
+
+**① 字体粗细不统一** —— 根因是同一屏里同时存在 4 套字体来源（不是"没设字体"）：
+1. `desktop_theme.dart` 用 `textTheme.copyWith(...)` **替换**槽位，把 `ThemeData(fontFamily:)` 注入的 family 丢掉 → 6 个槽位回落引擎默认字体（实测 `displayLarge.fontFamily == null`）；
+2. 手机主题 `AppTheme` 从来**没设** fontFamily（实测 `bodyMedium.fontFamily == 'Roboto'`）；
+3. 主 family `Segoe UI Variable Text` 有真 Semibold(w600)，中文兜底 `Microsoft YaHei UI` 只有 400/700 → 一行里拉丁是 SemiBold、中文被迫 Bold/合成，**同一行两种粗细**；
+4. Material 2021 默认给 `titleSmall/labelMedium` 带 w500、`displayMedium` 干脆没有字重 → 在只有 400/700 的中文字体上"小标题比正文还细"。
+
+修法：family 统一为 `Microsoft YaHei UI`（Win10/11 自带，Regular+Bold 都是真面），fallback `Microsoft YaHei → Noto Sans SC → Segoe UI → Arial`；`DesktopText` 六个常量**显式**带 family/fallback；桌面主题把 **15 个** textTheme 槽位全部钉到同一字体栈且字重只留 `w400 / w700`；手机 `AppTheme` 引用同一套 family。新增 `test/desktop_typography_test.dart`（10 条，含"15 槽位同栈"和"渲染链路 DefaultTextStyle 带统一 family"两道护栏）。
+
+**② 悬浮歌词 / 任务栏歌词没有过渡，直接跳下一行** —— 动画代码本身是好的（原生 339 行的 easing/transition 齐全，实测 220ms 渐入 `new_alpha` 0.203→1.000 确有爬升），坏在**默认值**：
+
+`FloatingLyricsStyle::reduce_motion`、两个 animator 的 `reduce_motion_`、浮窗构造预配置、以及 Dart 的 `LyricsOverlayConfig.reduceMotion` **全都默认 `true`**。于是任何一帧载荷只要没带这个字段（遗留 map、旧 Hive 记录、`configure` 之前到达的首帧），原生就把它当"用户要求硬切"——立刻换字、无过渡、**无日志**。
+
+修法：四处默认值全部翻成 `false`（只有 studio 里显式打开「减少动态效果」才硬切）；`AndroidFloatingLyricsSink.settingsFromConfig` 补上 `lineAnimation/animationDurationMs/easing/windowAnimation/reduceMotion`（原来这一层就把动画设置丢光了）。新增 `test/floating_lyrics_animation_wiring_test.dart`（10 条，钉住"设置→provider→序列化→通道→原生 id 表→默认值"整条链）。`docs/desktop-lyrics-protocol.md` 的默认值同步更正。
+
+**⑦ 歌词动画仍未生效：加上 Dart 侧诊断（2026-12-07 18:28）** —— 上一轮已用真实通道证明原生会起过渡（`active=true transition=flipY duration=420`），所以现在要在**真实播放路径**里看到底发了什么。这次只加 **Dart 日志**（`DiagnosticsService` 写现有 `Documents/logs/mconnect.log`），**完全不碰原生**，因此不会引入新的崩溃风险：
+
+- `lyrics/floating_configure`：每次真正发给浮窗的 `line_animation / duration_ms / easing / window_animation / reduce_motion / enabled / accepted`（`accepted` 是原生的返回值）；
+- `lyrics/taskbar_configure`：同上，任务栏表面。
+
+判读规则：日志里是默认值（`slideLeft`/200）说明设置没进到同步器；是用户选的值但 `accepted=false` 说明原生拒绝了 configure；是用户选的值且 `accepted=true` 而画面仍不动，则问题在帧推送节奏/渲染。
+
+**⑤ 修复“一操作窗口就闪退”（2026-12-07 18:00）** —— 根因在 **Flutter Windows 引擎的无障碍桥**：任何 UI Automation 客户端查询窗口时，引擎建 AX 树并在 `AccessibilityBridge::CreateRemoveReparentedNodesUpdate()` → `ui::AXNode::id` 处解引用失效节点，抛 `0xc0000005`（读 0x4800000000）。崩溃偏移 `flutter_windows.dll+0x3c16a` 用引擎自带 PDB + llvm-symbolizer 符号化确认；用 `AutomationElement::FromHandle` 走真 UIA 协议可 100% 复现（`alive=False`，转储 +2），修复后同一脚本 `alive=True newDumps=0`。
+
+修法：`FlutterWindow::MessageHandler` 对 `WM_GETOBJECT` 的 `OBJID_CLIENT` 与 UIA 根对象（-25）直接回 0，引擎因此不再创建 AX 桥；标准窗口无障碍仍交给 `DefWindowProc`。需要读屏时可设 `MCONNECT_ENABLE_A11Y=1` 恢复。详见 `docs/2026-12-07-crash-accessibility-bridge.md`。
+
+**⑥ 歌词动画“设置了没效果”的深度排查（2026-12-07）** —— 用用户机器上**真实的设置**（flipY / 420ms / overshoot / reduceMotion=false）驱动真实原生通道并抓轨迹，证明链路本身是通的：`configure` 收到 `transition=flipY duration=420`，每次换行 `active=true`。也就是说"设置没送到 / id 表不匹配 / reduce_motion 又变回 true"这几类解释全部排除。
+
+为此保留了一件**默认零开销**的观测工具：原生轨迹（存在 `lyrics-native-trace.on` 时才写 `lyrics-native-trace.log`，只做文件写入，记录每次 configure 的四个动画参数与每次换行的 `active/transition/duration/reduceMotion`）。
+
+**同一版本内修掉一个自引入的闪退（2026-12-07 13:30）**：为排查动画而加的「原生 → Flutter 引擎」诊断事件与启动自检，会让进程在进入约 5 秒后以 `0xc0000005`（读 0x4800000000）崩在 `flutter_windows.dll` 内（`%LOCALAPPDATA%\CrashDumps` 的转储已解析定位）。两者已全部移除，只保留纯文件写入的轨迹；移除后连续运行 65 秒稳定、无新转储。
+
+同时修掉一个会让人误判"改了没效果"的产品问题：行动画/窗口动画是**按表面分开存**的，而表面切换器在页面顶部、滚下去就看不见了 —— 两个分组标题现在带上「· 悬浮窗 / · 任务栏」。
+
+**④ 评论入口挪到进度条旁（2026-12-07 用户反馈"位置太偏" / "全屏播放器里根本没有"）** —— 入口原来在播放页标题栏右上角，离进度条隔了一整屏。现在跟着进度条走：**底部播放栏**排在音质芯片右侧、歌词/队列左侧（与进度条同一水平带）；**右侧「正在播放」面板**排在进度条上方那一排（音质芯片 / 评论 / 喜欢 / 下载）。`CommentEntryButton` 新增 `compact` 形态（34×34 触控框 + 19–20 dp 图标），避免默认 48 dp 把整排撑高；窄窗口下已验证不溢出。**全屏播放页**（`PlayerDesktopPage`）则在「标准 / 喜欢 / 下载」那一排加了同一个紧凑入口（紧贴进度条上方，页面里离播放状态最近的一组控件）。播放页标题栏那处已撤掉，避免两处重复。**角标不再压住邻居（2026-12-07 二次反馈）**：`Badge` 的数字是浮层、不参与布局，`999+` 这种四字符标签会盖到右边的「喜欢 / 歌词」上。紧凑形态改为「图标 + 紧贴右侧的小胶囊」的 Row —— 数字占多少位置就吃掉多少位置，邻居顺势右移，永不重叠；窄窗口（<1120 dp）横向预算已到极限，那里只显示图标不显示数字（全屏页与右侧面板仍显示）。回归测试 `test/comment_entry_badge_test.dart`（3 条：1440 宽下胶囊右缘 < 邻居左缘且不溢出、900 宽下隐藏数字且不溢出、无评论时不占额外宽度）。回归测试 `test/player_desktop_page_comments_test.dart` 从 1 条扩到 4 条：底部栏位置（在 Slider 右侧且同一水平带）、右侧面板位置（在 Slider 上方）、窄窗口不溢出、标题栏不再有。
+
+**③ 底部播放栏拖动进度条后从头重播** —— `Slider` 回调给的是 **0..1 的比例**，而 `desktop_player_bar.dart` 的 `onChangeEnd` 直接 `Duration(milliseconds: value.round())` 当成毫秒，于是拖到 50% 等于 seek 到 0.5 毫秒 → 从 0 重播。右侧面板与全屏页各自乘了时长，所以只有底部这条坏。修法：`(value * totalMs).round()`，并在 seek 落地前保持滑块位置（避免松手瞬间闪回）。新增 `test/desktop_player_bar_seek_test.dart`（2 条）。
+
+**本轮已知未做**：Android 的悬浮歌词覆盖层（`FloatingLyricsController.kt`）**根本没有实现行切换动画**（不读 `lineAnimation`），Dart 侧已把设置带到位，要真动起来需改 Kotlin —— 桌面端本轮已修好。
+
+### 四、会员曲目播放修复（2026-11-18 用户反馈）
+
+**现象**：网易云会员用户播放会员曲目，全部提示「需要开通网易云音乐会员」。
+
+**实测结论**（`tool/probe/lead/vip_*.mjs`，可复跑）：
+- 同一首 `fee=8` 的曲目，**完全匿名**请求 `/api/song/enhance/player/url/v1` 反而能拿到 128k–320k 的可用地址（standard/higher/exhigh 都有，lossless 以上回落到 exhigh）；
+- 携带**失效**的 `MUSIC_U` 时，服务端会把它当作"已登录但无权益"，于是回 `freeTrialInfo`（试听片段）或 `url: null`，正是 UI 报"需要会员"的那条分支。
+
+**修复**：`NeteasePlatform.getSongUrl` 在拿到试听片段/空地址且**当前已登录**时，退一步用"匿名设备基线"（`getSongUrl(anonymous: true)`，Cookie 里不含 `MUSIC_U`）再要一次；拿到可用地址就直接播，并记 `song_url_anonymous_fallback` 诊断。两条路都失败才抛 `NoVipMembershipException`，同时把服务端的 `code/fee/br/level/has_url/has_trial` 记进诊断，下一次不用再靠猜。
+
+顺带把网易的 Cookie 解析换成 `core/network/cookie_utils.dart` 的唯一实现（原来那份不剔除 `Path/Domain/Expires`，粘一次浏览器 Cookie 就会把属性段永久写进请求头）。
+
+其他平台核查：酷狗本来就有 `hasVipPlaybackSession` 的私有取流多路策略，无需改；QQ 的 vkey 为空时原本只说「暂无音源」，现在把服务端 `result` 码记进诊断（**不猜文案** —— 猜错会把"没版权"说成"要开会员"）。
+
+### 四、桌面播放页补上评论入口（2026-11-18 用户反馈）
+
+**现象**：Windows 用户完全找不到评论功能。根因：入口只加在了**手机**播放页（`player_screen.dart`），桌面播放页 `player_desktop_page.dart` 从来没有 —— 用户看到的就是"根本没做"。
+
+**修复**：桌面播放页标题栏右侧（与手机播放页同一位置）加入 `CommentEntryButton`（图标 + 评论数角标）；设置关掉评论入口 / 平台不支持 / 未登录发评论时它自己渲染成零尺寸，不留空位。新增回归测试 `test/player_desktop_page_comments_test.dart`。
+
+### 五、播放队列续播
+
+- 队列页新增「继续播放相似歌曲」：按当前歌的**主艺术家**搜索、按 `Song.dedupeKey` + `(id, platform)` 双重去重后追加 10 首。
+- 为什么不用平台的相似歌曲接口：三家匿名基本拿不到数据（网易云匿名返回空数组、QQ 的 `music.similar` 返回 500003），"主艺术家搜索"三家都能用且不依赖登录。
+- 刻意做成**显式动作**而不是自动续播：自动续播一旦取流失败会和失败链叠加，制造新的"自己跳歌"。
+
+### 验证
+
+- `flutter analyze --no-pub` → **0 issue**
+- `flutter test --no-pub -j 1` → **全绿**（含新增：评论 59 条、三平台评论 42 条、路由/网络/离线/Cookie/桌面 20 余条）
+- 红→绿（AGENTS.md §4）已对 6 处新断言做过：评论入口、`pushPlayerOnce`、SnackBar 重试、断网不跳曲、网易分页（第二页首条 ≠ 第一页）、酷狗签名复算。
+- 真机未验证项（如实记录）：**网易云发评论的 200/201 成功路径**（探针无账号）、QQ/酷狗的写入链路（接口已实测到"只差登录态"，本轮不做 UI）。第一次带真实 `MUSIC_U` 的联调要盯响应体。
+
+### 已知遗留
+
+- `playlist_picker_sheet` 存在既有的 "initState 里改 provider" 断言风险（本轮的测试用替身绕开了它），建议单独开卡。
+- 长按菜单（`core/widgets/song_actions_sheet.dart`）未加评论项：`SongAction` 的派发是纯函数、拿不到 `BuildContext`，需要单独设计，本轮只做了播放页两处入口。
+- 专辑/歌手评论区在网易云侧已关停（`total` 全 0），未接；楼中楼接口三家都拿不到完整列表，只有 `beReplied[0]` 的引用块。
+
 ## 2026-11-05 - v1.6.0 正式发版产物（Windows 安装器 / 便携 zip / APK）
 
 ### 版本与产物
@@ -305,7 +661,7 @@
 - **安装器编译**：本机**没有 Inno Setup**（`ISCC.exe` 不存在）⇒ 安装器未在本机构建验证。
 - **Android release 的 R8 收缩**已实测**构建通过**（分包三 APK 成功），但**运行期行为**需真机验证。
 - 其余【需真机】项：换源真机可播与来源角标、预解析实际请求量、通知栏小图标、Android 小组件渲染与点击（含冷启动）、Android Auto 全链路、系统分享面板、悬浮窗视觉、KRC `[language:]`、Maloja 端点、`user.getInfo` 探针。
-- **签名**：release 仍指向 **debug keystore**（用户 2026-10-04 的明确选择）⇒ 换签名会让已安装用户丢本地数据；`C:\Users\PC\.android\debug.keystore` **丢失或重生成后老用户将永远无法升级**，请备份。
+- **签名**：release 仍指向 **debug keystore**（用户 2026-10-04 的明确选择）⇒ 换签名会让已安装用户丢本地数据；`%USERPROFILE%\.android\debug.keystore` **丢失或重生成后老用户将永远无法升级**，请备份。
 
 ### 未做（有理由，已入档）
 
@@ -1039,31 +1395,31 @@ because `v1.2.3` had already been used for an earlier release.
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 82,285,007 bytes / 78.47 MB
   - Last write time: 2026-06-22 21:38:35
   - SHA256:
     `DAC62560027F5B03C3AF048687DDB24AE9F072DF8BC0942A279083DB61E6E4FB`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,950,947 bytes / 20.93 MB
   - Last write time: 2026-06-22 21:39:42
   - SHA256:
     `AB22763E08D67B45C4C761CDA1272FC8ACC0D7471A32D475676AE2E3C8F2718F`
 - Windows installer:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.4.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.4.exe`
   - Size: 18,032,436 bytes / 17.20 MB
   - Last write time: 2026-06-22 21:40:02
   - SHA256:
     `9526838C141EF4A320C80330F75E665579E7EF5970FCD2779A12B2E29FB3DAFC`
 - Source snapshot:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\package\Mconnect-1.2.4-20260622-214053\source\Mconnect-source-current.zip`
+  `<repo>\build\package\Mconnect-1.2.4-20260622-214053\source\Mconnect-source-current.zip`
   - Size: 91,452,428 bytes / 87.22 MB
   - Last write time: 2026-06-22 21:41:09
   - SHA256:
     `E5B44777069E5E17AE94E550C816A91007F57BDE90546AE283E5233220B8B7B5`
 - All-in-one delivery zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\package\Mconnect-1.2.4-all-20260622-214053.zip`
+  `<repo>\build\package\Mconnect-1.2.4-all-20260622-214053.zip`
   - Size: 262,950,777 bytes / 250.77 MB
   - Last write time: 2026-06-22 21:41:22
   - SHA256:
@@ -1083,7 +1439,7 @@ UX fixes.
   Google Maven. A temporary ignored Gradle init script under `.build/` pointed
   the build to Aliyun Maven mirrors for this packaging run.
 - Direct Gradle release packaging used the Flutter-configured JDK 17 at
-  `C:\Users\PC\flutter\jdk17\jdk-17.0.12+7`.
+  `%USERPROFILE%\flutter\jdk17\jdk-17.0.12+7`.
 - The `sqlite3` hook could not download release assets via Dart/PowerShell TLS,
   so the required Android sqlite3 binaries were downloaded with `curl.exe`,
   verified by SHA256 against the package's published hashes, and used through a
@@ -1093,25 +1449,25 @@ UX fixes.
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 82,285,007 bytes / 78.47 MB
   - Last write time: 2026-06-22 14:30:05
   - SHA256:
     `CA800B0490414B821BB0C296ABD006E17ECCBFE2C2D62406E335575DBE9C489C`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,950,852 bytes / 20.93 MB
   - Last write time: 2026-06-22 14:33:01
   - SHA256:
     `312D98D74750A2C3CDBB3A9F54EB01284A1564E7E5093A15C54C79CA98598CBF`
 - Windows installer:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.2.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.2.exe`
   - Size: 18,032,835 bytes / 17.20 MB
   - Last write time: 2026-06-22 14:33:08
   - SHA256:
     `B4C0B23DA7BF8FA895BE4069742D3FC218EF62DCCD11B5F759AF011B1E2FE0D8`
 - A source snapshot and all-in-one delivery zip were generated under
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\package\`.
+  `<repo>\build\package\`.
 
 ## 2026-06-20 - Improve download, search, player, and settings UX
 
@@ -1232,24 +1588,24 @@ Android and Windows release artifacts.
   info-level lint baseline.
 - `flutter build apk --release --no-pub` passed.
 - `flutter build windows --release --no-pub` passed.
-- `& 'C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe'
+- `& '%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe'
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,621,599 bytes / 77.84 MB
   - Last write time: 2026-06-07 20:05:46
   - SHA256:
     `111BC405C3053212A43E87FE3F531D94DBA28EC4AEF25C92412BAA4CCC4C6B6F`
 - Windows release directory:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\`
+  `<repo>\build\windows\x64\runner\Release\`
   - Main executable:
-    `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+    `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Last write time: 2026-06-07 20:06:55
 - Windows installer:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.3.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.3.exe`
   - Size: 18,029,943 bytes / 17.19 MB
   - Last write time: 2026-06-07 20:07:15
   - SHA256:
@@ -1357,7 +1713,7 @@ not sound as obviously quieter.
 ### Artifact
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,621,599 bytes / 77.84 MB
   - Last write time: 2026-06-07 15:51:34
   - SHA256:
@@ -1456,7 +1812,7 @@ with a `0:00` duration while a new song was starting.
 ### Artifact
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,621,599 bytes / 77.84 MB
   - Last write time: 2026-06-07 15:16:06
   - SHA256:
@@ -1534,7 +1890,7 @@ underlying Android audio effect above 0 dB.
 ### Artifact
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,605,215 bytes / 77.82 MB
   - Last write time: 2026-06-07 14:29:15
   - SHA256:
@@ -1551,7 +1907,7 @@ Built a fresh Android release APK for the current workspace state.
 ### Artifact
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,588,831 bytes / 77.81 MB
   - Last write time: 2026-06-07 13:42:34
   - SHA256:
@@ -1661,33 +2017,33 @@ coverage for generated artifacts, and rebuilt Android and Windows packages.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\*
   -DestinationPath build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,588,831 bytes / 77.81 MB
   - SHA256:
     `748F1747C67E0B9A024144AB45A410F317BC1FD891FBED1FAD9EDDF779CFF345`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `3809B478B203B214157027ADCABC694B11F5ADFB3A60340059CD62788C274DCA`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,445,781 bytes / 20.45 MB
   - SHA256:
     `B267315780F0971508B6F35EF9F6D91AFDD042139CE71A6876422FCECC1E2DC5`
 - Windows setup installer:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.2.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.2.exe`
   - Size: 18,030,461 bytes / 17.20 MB
   - SHA256:
     `4B48A670BF28AC1216930B1458485881FD0104E37E3DD93CF638236BF59E77FF`
@@ -1730,33 +2086,33 @@ transition while still avoiding the custom-background flash.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\*
   -DestinationPath build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,588,831 bytes / 77.81 MB
   - SHA256:
     `3A614AA751151D853748C9A1640415C69D5DD057E43719CE701CBE762141CB2F`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,445,800 bytes / 20.45 MB
   - SHA256:
     `06EAA36949795FB72B7C7D16B183E6C3490A1D42EF7E30EB40BC719633136D35`
 - Windows setup installer:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 18,031,223 bytes / 17.20 MB
   - SHA256:
     `38B28967348DC010256B8599D97BD13E46E5B346782164D2887B7598BB80E29C`
@@ -1801,33 +2157,33 @@ routes.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,588,831 bytes / 77.81 MB
   - SHA256:
     `ADE926527F066E8C6640535CA1B02AC6C3CBA2298130F50B6ACE1778D7866D47`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,445,796 bytes / 20.45 MB
   - SHA256:
     `A7E82BF8A7D2F9587F72DB887977CED60F9E95AF661C9D0556AF83865B7689DB`
 - Windows setup installer:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 18,030,765 bytes / 17.20 MB
   - SHA256:
     `BD546385BB7E463B4211B92259AF3A97DC60D9D34849510FFD03AA5553B313A6`
@@ -1863,33 +2219,33 @@ pages such as Likes, History, Settings, and other shell routes.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,588,831 bytes / 77.81 MB
   - SHA256:
     `30240731F0C6B459BF72B5DAA252F5D204AEF0E7A7B763E7D187F39ABB383812`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,445,742 bytes / 20.45 MB
   - SHA256:
     `0E9B8D715C443C45BACD3FC388A991B3ABC5CCE491B312F0C1970172306D09B7`
 - Windows setup installer:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 18,030,440 bytes / 17.20 MB
   - SHA256:
     `7AF521590615D0CEF0674C885932B94FA412AE44ECF560443A3426FA21381608`
@@ -1927,33 +2283,33 @@ rendering while still allowing manual zoom and pan.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,588,831 bytes / 77.81 MB
   - SHA256:
     `743BB9D5E16A27D52F6F9746B8D7852B41A26A3BF55E76F0F7EA50AD59B869AB`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,445,559 bytes / 20.45 MB
   - SHA256:
     `E78449BF9C6DCB4412A67B10D6B146679634B56EC0B54A65B3421A0B194DDC5E`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 18,030,401 bytes / 17.20 MB
   - SHA256:
     `8FEE277A92B5E14CBEC1F6A7ED2B6DFD40DD43263D9CE1A183E8D0A3F3998530`
@@ -2001,33 +2357,33 @@ without changing unrelated player, navigation, or library behavior.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,588,831 bytes / 77.81 MB
   - SHA256:
     `8125E3D43AE1F7657CA395D2885C103F262E547F782798956341FF22B1D69057`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,441,727 bytes / 20.45 MB
   - SHA256:
     `5031BC77BA005022F7A869628D8ED7AFC2EA770B582AAB1A1C1916D245FBBA75`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 18,029,612 bytes / 17.19 MB
   - SHA256:
     `3A95C239196C72C0AFF0244AEF0B684C189DB9BAD6299FD8A8BAA40ED46120AC`
@@ -2065,33 +2421,33 @@ still preventing the underlying library or likes page from showing through.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,572,447 bytes / 77.79 MB
   - SHA256:
     `7B0FD7B2A9AF1796EFF04B43CC5370B51862401543D0155FF5202FE33B2B3FBA`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,437,623 bytes / 20.44 MB
   - SHA256:
     `8AD715E6937A3DE19F2BEC5FB67C64E366C775F49EFF9634D1EE86E66C29415D`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 18,026,276 bytes / 17.19 MB
   - SHA256:
     `EE64F90392F66E3C8F7A817E0B91F176CD424D9D7712EA25829A1ACFDF53FD43`
@@ -2120,33 +2476,33 @@ player.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,572,447 bytes / 77.79 MB
   - SHA256:
     `7B72BEBB1712632082F3B8DF465A481DB6F38D0D7712B0F68324395EF7B2A35B`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,437,941 bytes / 20.44 MB
   - SHA256:
     `34D03B1A551D4F7C37E2F0D2E45A0F415B77BB077758BC4C6CAC958B3F1D98E0`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 18,026,357 bytes / 17.19 MB
   - SHA256:
     `5FEF6028549C817A4C8B1E02E8C17A131AF551D6BDF3549EF67E068A97DB3171`
@@ -2195,7 +2551,7 @@ application background.
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,572,447 bytes / 77.79 MB
   - SHA256:
     `B468488CC15F2D167A0F7FDAB0103D955F054579C30C1551CF6C0D4F0E4EBAF8`
@@ -2235,27 +2591,27 @@ artifacts.
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,210,563 bytes / 77.45 MB
   - SHA256:
     `016BD0C16F1FF23F6D29BB9982F299F3C431A920BF0A8F9F9420CD1838E57583`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `8F5237C05F4CDAF95C40797A0C49738C0B2F69B1204FB5360BB2074B802726C9`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,392,483 bytes / 20.4 MB
   - SHA256:
     `24A719D003CC730E797FA841140FCBB5D11F38C861DE6D1BD64B148E46FBEAE0`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.1.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.1.exe`
   - Size: 17,994,379 bytes / 17.16 MB
   - SHA256:
     `E4F8C25B349311A12080F3027E2F1F8BF81616058C2002C6665EE012C48BF173`
@@ -2311,29 +2667,29 @@ Fixed the Windows local music regression where scanned songs could open as
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 81,210,563 bytes / 77.45 MB
   - SHA256:
     `F88E5136AB2611CF0B01BDAB690ED6ED5B0F97F68EA89C7E41E5D84B870E3E4F`
 - Windows EXE:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
   - Size: 223,744 bytes / 0.21 MB
   - SHA256:
     `14A51DF9CB6A0E02E5262649F5F3B5B24FB5B365B92C38005011A3563CDC127A`
 - Windows libmpv runtime:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\libmpv-2.dll`
+  `<repo>\build\windows\x64\runner\Release\libmpv-2.dll`
   - Size: 15,525,902 bytes / 14.81 MB
   - SHA256:
     `0A5A0B476866C91A639A4E511E8153968F8FA23564461B0AA09ACDBA816164A4`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
   - Size: 21,392,430 bytes / 20.4 MB
   - SHA256:
     `BF2EB5988EA13639ED37C420AF2C6FFB3E09AD5FA27C272A4B51F262F1446878`
   - Verified contents include `libmpv-2.dll`,
     `media_kit_libs_windows_audio_plugin.dll`, and `mconnect.exe`.
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.0.exe`
   - Size: 17,992,779 bytes / 17.16 MB
   - SHA256:
     `F7C6DD2C66CB03FB5D0493CEAB3718C75EF611E823C2639DA1C1591DD154238F`
@@ -2428,13 +2784,13 @@ floating lyrics, or Android background playback.
   itself is not broken.
 - Running the Flutter tool snapshot directly fails with:
   `Flutter failed to open a file at
-  "C:\Users\PC\flutter\flutter\bin\cache\lockfile"`.
+  "%USERPROFILE%\flutter\flutter\bin\cache\lockfile"`.
 - `whoami` reports `desktop-bt26ch3\codexsandboxoffline`.
-- `icacls` shows `DESKTOP-BT26CH3\CodexSandboxUsers` has only `(RX)` access on
-  `C:\Users\PC\flutter\flutter` and its cache lock files, while Flutter startup
+- `icacls` shows `<MACHINE>\CodexSandboxUsers` has only `(RX)` access on
+  `%USERPROFILE%\flutter\flutter` and its cache lock files, while Flutter startup
   requires write access to `bin/cache\lockfile` and `flutter.bat.lock`.
 - The Flutter SDK git repo also reports dubious ownership because it belongs to
-  `DESKTOP-BT26CH3\PC`, not the sandbox user.
+  `<MACHINE>\PC`, not the sandbox user.
 - Conclusion: packaging is blocked by Flutter SDK ownership/write permissions
   under the sandbox user, not by a confirmed app compile error. Build commands
   must run outside the sandbox/as the owning `PC` user, or the Flutter SDK cache
@@ -2486,7 +2842,7 @@ after the duplicate-update marquee reset fix.
 ### Artifact
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 81,098,876 bytes / 77.34 MB
 - Android APK SHA256:
   `1CB572CB46D8B19A6106B8AB8F1146E79CF39B5F9141CE03ADF69A21136EC456`
@@ -2534,7 +2890,7 @@ appeared but no lyric text was visible.
 ### Artifact
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 81,098,876 bytes / 77.34 MB
 - Android APK SHA256:
   `74EE360B9ECEC5FDC4509A1E2DE7C7DCEA494D3796F527308FD806B0EDC38B57`
@@ -2588,7 +2944,7 @@ screen-off while the UI progress continued to advance.
 ### Artifact
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 81,098,876 bytes / 77.34 MB
 - Android APK SHA256:
   `712831A21DB794815B9EC7DB8F4EBD93796D8C451A5F75188372559D78A34D7A`
@@ -2605,28 +2961,28 @@ latest native color parsing change.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 81,098,876 bytes / 77.34 MB
 - Android APK SHA256:
   `9DEF472DFEF370FAA7420A7800438DEA21A1502AF8C1EDBD13A3D8C3B0E256CA`
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 223,232 bytes / 0.21 MB
 - Windows exe SHA256:
   `4186F25453EC8CCDEC5A7EA58859B3EAA010BC28477D393C78862574C912FF03`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 14,051,895 bytes / 13.40 MB
 - Windows portable zip SHA256:
   `0D010D33B2DB04E6539A7AEF1A47CFDA0A64BE75D3E0E6BA63894C432B6C354E`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.0.exe`
 - Windows setup size: 12,384,062 bytes / 11.81 MB
 - Windows setup SHA256:
   `781F1AC34BDDE2836D0535EB97BEFF4B10DDE9AA180E7BC87388B56E42D6293B`
@@ -2676,28 +3032,28 @@ lyrics and Android background playback fixes.
 - `flutter build windows --release --no-pub` passed.
 - `Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath
   build\windows\x64\Mconnect-windows-x64.zip -Force` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 81,098,876 bytes / 77.34 MB
 - Android APK SHA256:
   `9DEF472DFEF370FAA7420A7800438DEA21A1502AF8C1EDBD13A3D8C3B0E256CA`
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 223,232 bytes / 0.21 MB
 - Windows exe SHA256:
   `1237F2177147FB20513CFA66008AC40091055D7DFD84BAAEC4B60D97F1592123`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 14,051,897 bytes / 13.40 MB
 - Windows portable zip SHA256:
   `77262BA7F3F7E5CC24EBE53233423249B3022DDC5D8C3A306637CB86D91BE236`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.0.exe`
 - Windows setup size: 12,382,027 bytes / 11.81 MB
 - Windows setup SHA256:
   `3CB3F624EACF849D7CB7E2D143AC3C700DE7346A3B3D1466A988376E9C5156C3`
@@ -2845,28 +3201,28 @@ loaded but audio not loaded.
   36/36.
 - `flutter build apk --release --no-pub` passed.
 - `flutter build windows --release --no-pub` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 81,098,856 bytes / 77.34 MB
 - Android APK SHA256:
   `CADCB8430CC8241250AE056C38D73414C231ED0B1E70C89907B27A44B60EC496`
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 223,232 bytes / 0.21 MB
 - Windows exe SHA256:
   `9D43D3415947F5C3CD944A7DA6F17CA5C8B37618B0858BC753EA22C0902205D2`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.0.exe`
 - Windows setup size: 12,378,688 bytes / 11.81 MB
 - Windows setup SHA256:
   `724261C789387EA5C2172F359F06C7CFB0C4076D1FDCBDF80FE841BD3035B0A9`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 14,044,372 bytes / 13.39 MB
 - Windows portable zip SHA256:
   `06D98EFB54BF3761156B62B602EDE5F604D123A032895DA395BCB5B9F365A42C`
@@ -2896,28 +3252,28 @@ and Netease trial-playback fixes.
 
 - `flutter build apk --release --no-pub` passed.
 - `flutter build windows --release --no-pub` passed.
-- `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe
+- `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
   installer\mconnect.iss` passed.
 
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,497,072 bytes / 63.42 MB
 - Android APK SHA256:
   `6F47661DAB70AB154BA0EFB4620738EE6FD3305EBDA70D089E030CC3B49B66F1`
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 223,232 bytes / 0.21 MB
 - Windows exe SHA256:
   `914575308F7ACBC2DFD5B1F7618E08599E023929709CDD7DC6091D17E9059D1E`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.0.exe`
 - Windows setup size: 12,373,207 bytes / 11.80 MB
 - Windows setup SHA256:
   `9F7607B45A60B89E181BAC1FB795A6D755828B7FE1DD91553F296B5E5C788D41`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 14,037,528 bytes / 13.39 MB
 - Windows portable zip SHA256:
   `A280C0FD7C8F14C8ED3634313F99ECCC51B42B8BCBC99FA98667C27E292DDDC9`
@@ -3000,7 +3356,7 @@ state.
 ### Artifacts
 
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,530,184 bytes / 63.45 MB
 - Android APK SHA256:
   `8617DAA27510B23B1120CC851223D21693BA7973E0B5651E167DD73899DBE8DA`
@@ -3056,22 +3412,22 @@ the Windows packages.
   --reporter expanded -j 1` passed: 39/39.
 - `flutter build windows --release --no-pub` passed.
 - Inno Setup 6.7.3 compile passed with
-  `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe installer\mconnect.iss`.
+  `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe installer\mconnect.iss`.
 
 ### Artifacts
 
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 223,744 bytes / 0.21 MB
 - Windows exe SHA256:
   `F097135DE1B6FB9516D2C5FE545D51FEABF16DC3D6D1D2D9589C5A2F9AB3CBD9`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 14,063,927 bytes / 13.41 MB
 - Windows portable zip SHA256:
   `7651A99B2C0D90B93BCE09AD25FD4425CF1F06AD59E2DB8D2CB34F86FFF42E9D`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.0.exe`
 - Windows setup size: 12,390,929 bytes / 11.82 MB
 - Windows setup SHA256:
   `46D97EB3EB0C98066CF2F77FBA3D0430D1A172AC9CC030754A52D3023D236000`
@@ -3116,27 +3472,27 @@ work.
 - `flutter build windows --release --no-pub` passed.
 - `flutter build apk --release --no-pub` passed.
 - Inno Setup 6.7.3 compile passed with
-  `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe installer\mconnect.iss`.
+  `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe installer\mconnect.iss`.
 
 ### Artifacts
 
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 223,744 bytes / 0.21 MB
 - Windows exe SHA256:
   `902D5CFCA859FD1B7FEA6B3C88211D1750C120E544537BA0D47C2BD56E554675`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 14,062,655 bytes / 13.41 MB
 - Windows portable zip SHA256:
   `A19362861940223313E4E4B221C95C1EDE78B9F944C182A7C0FF351E646AFE88`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.2.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.2.0.exe`
 - Windows setup size: 12,387,049 bytes / 11.81 MB
 - Windows setup SHA256:
   `AC35330079D2A385FD961CC70CD8CEB9DBCE23064BEE9FAF3370BA2FD3569215`
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,775,944 bytes / 63.68 MB
 - Android APK SHA256:
   `7E815716DBCE324132F8B055B9AD9AEDF98E70C07F143408658371B54AA1D419`
@@ -3199,27 +3555,27 @@ still clipped long lyrics and diverged from the Android interaction model.
 - `flutter build windows --release --no-pub` passed.
 - `flutter build apk --release --no-pub` passed.
 - Inno Setup compile passed with
-  `C:\Users\PC\AppData\Local\Programs\Inno Setup 6\ISCC.exe installer\mconnect.iss`.
+  `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe installer\mconnect.iss`.
 
 ### Artifacts
 
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 223,744 bytes / 0.21 MB
 - Windows exe SHA256:
   `E30AAF400B0B0AEA02043DC08F31D0FA1FF0B59C188D66141AAB87E7702693D3`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 14,062,673 bytes / 13.41 MB
 - Windows portable zip SHA256:
   `D7AF8D1689FEE818F9A74BB6114AEC9910603C30FA4221851A102BC4995DD39D`
 - Windows setup:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-Setup-1.1.0.exe`
+  `<repo>\build\windows\x64\Mconnect-Setup-1.1.0.exe`
 - Windows setup size: 12,387,485 bytes / 11.81 MB
 - Windows setup SHA256:
   `BCA56D816523B389E1BB973ACE6A0D1E48AEAE553F5F564818B341E75ACA083B`
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,775,944 bytes / 63.68 MB
 - Android APK SHA256:
   `912DD888CD01FD231BF242083C19E75DE787E0603AC70B37B524A8562BBBC05A`
@@ -3268,13 +3624,13 @@ draggable, resizable, closeable, and lockable.
   lints remain in the baseline.
 - `flutter build windows --release --no-pub` passed.
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 134,656 bytes / 0.13 MB
 - Windows exe SHA256:
   `CBC889DC55F08F9E62BB425A0A57361AB31EB1F3E284A5D4A7EDABB383DD60FB`
 - Windows exe LastWriteTime: `2026-05-31 12:40:36`
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 13,957,673 bytes / 13.31 MB
 - Windows portable zip SHA256:
   `6D0CD02DC3848F6620A0185EC312154A8DE5F17EA8C65B7CAF4D39CFA93F84AE`
@@ -3307,7 +3663,7 @@ that holds a `PARTIAL_WAKE_LOCK` only while Mconnect believes playback is active
   lints remain in the baseline.
 - `flutter build apk --release --no-pub` passed.
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,775,944 bytes / 63.68 MB
 - Android APK SHA256:
   `D4B72D6A291C2C47FA994F692B89F74DCF84AC4ACE4E6BB6CAFC5B18CB5D7DEA`
@@ -3359,7 +3715,7 @@ Replaced the previous single-source background metadata path with an app-owned
   in the existing baseline.
 - `flutter build apk --release --no-pub` passed.
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,775,944 bytes / 63.68 MB
 - Android APK SHA256:
   `FEE507DBFE69082578EFFE5B0EFD5C8194C842849EAE19A1395BF2179632B520`
@@ -3395,7 +3751,7 @@ Added direct controls on the Android floating lyrics overlay.
   in the existing baseline.
 - `flutter build apk --release --no-pub` passed.
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,825,096 bytes / 63.73 MB
 - Android APK SHA256:
   `0B590888B3EE8411909086BA4BC144D5F179CCDB965880FE32F7821FC59E6B8A`
@@ -3442,7 +3798,7 @@ Added real Android background media playback support for the mobile app.
   in the existing baseline.
 - `flutter build apk --release --no-pub` passed.
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,825,096 bytes / 63.73 MB
 - Android APK SHA256:
   `25CBA0EC7CDF18C7318F22D42EB9DB6F48DFAD8B0C36268B6300836D7835DFB5`
@@ -3493,7 +3849,7 @@ behavior.
 - `flutter build windows --debug --no-pub` passed.
 - `flutter build windows --release --no-pub` passed.
 - Windows release exe:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\runner\Release\mconnect.exe`
+  `<repo>\build\windows\x64\runner\Release\mconnect.exe`
 - Windows exe size: 91,648 bytes / 0.09 MB
 - Windows exe SHA256:
   `0C45CE747597E2288D583CB957E457D38A1A8A2785A14A31B80E396D3B4A949F`
@@ -3501,18 +3857,18 @@ behavior.
 - Release folder includes `flutter_windows.dll`, plugin DLLs, SQLite DLLs, and
   `data/`.
 - Windows portable zip:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\Mconnect-windows-x64.zip`
+  `<repo>\build\windows\x64\Mconnect-windows-x64.zip`
 - Windows portable zip size: 13,921,263 bytes / 13.28 MB
 - Windows portable zip SHA256:
   `5D63DF040F513D1FA653FDCCBD4930B4993580888D59829D44436A993AC44EDE`
 - Windows portable zip LastWriteTime: `2026-05-31 00:38:49`
 - Portable zip smoke test extracted to
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\windows\x64\portable-test-20260531003905`.
+  `<repo>\build\windows\x64\portable-test-20260531003905`.
   The extracted `mconnect.exe` started and did not exit within 5 seconds; the
   test process was then closed.
 - Android regression gate: `flutter build apk --release --no-pub` passed.
 - Android APK:
-  `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+  `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Android APK size: 66,491,964 bytes / 63.41 MB
 - Android APK SHA256:
   `1E847C8A490E473E3388ED1FCF6B922CDDC638884B2BCC4ADDE9D8B6AF170E95`
@@ -3581,7 +3937,7 @@ channel is unavailable.
 - `flutter test --no-pub --reporter expanded -j 1` passed: 166/166.
 - `flutter analyze --no-pub`: `ERROR_COUNT=0`, `WARNING_COUNT=0`, `INFO_COUNT=415`; the command exits non-zero because info-level lints remain in the existing baseline.
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,836,344 bytes / 77.09 MB
 - SHA256: `31EA54A3404E6746B3FA2399B4FAB7DBF5607CF73000021ACA016C80A6BFD7A3`
 - LastWriteTime: `2026-05-30 23:27:52`
@@ -3619,7 +3975,7 @@ Built a release APK for device testing after fixing Kugou Concept/Lite cloud pla
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,836,344 bytes / 77.09 MB
 - SHA256: `074296C2B7E815F96DFC8946F9F2A90BFC24178FB9723619AB07E184C946CBCC`
 - LastWriteTime: `2026-05-30 22:53:58`
@@ -3673,7 +4029,7 @@ Fixed Kugou playlists not loading and new playlist creation failing due to a ses
 
 - `flutter test --no-pub --reporter expanded -j 1` passed: 161/161.
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,836,344 bytes / 77.09 MB
 - SHA256: `8FC837256207CE461E991FE415A6B42AEB181289FE349D094C9045626B89595A`
 
@@ -3700,7 +4056,7 @@ Fixed theme color (and audio effects / floating lyrics settings) not persisting 
 
 - `flutter test --no-pub --reporter expanded -j 1` passed: 161/161.
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,836,344 bytes / 77.09 MB
 - SHA256: `50A9BCCEAB1946B1DD8C4DFC7EB53F5CDAF3F6D3A5753F4CACB60F0F7197D679`
 
@@ -3711,7 +4067,7 @@ Built a release APK for device testing after adding the equalizer, Offline Cache
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,770,808 bytes / 77.03 MB
 - SHA256: `85B223A1887DC884C52C63408734C3EA3EEB478A97EE906B499189E3C1E3B2CB`
 - LastWriteTime: `2026-05-30 19:24:21`
@@ -3752,7 +4108,7 @@ Built a release APK for device testing after fixing the compact-screen Music Lib
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,475,156 bytes / 76.75 MB
 - SHA256: `A1E70F354A931B964DB652B601AC04C08BD3942ED1DC779560FFF9A801EF6C57`
 - LastWriteTime: `2026-05-30 18:47:47`
@@ -3787,7 +4143,7 @@ Built a release APK for device testing after the low-risk listening stats, sleep
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,475,156 bytes / 76.75 MB
 - SHA256: `8610999521D9EB29D78DD0C0C1EB81176E9470F440596C2E30406ED526E86167`
 - LastWriteTime: `2026-05-30 18:31:52`
@@ -3846,7 +4202,7 @@ Implemented user-selectable theme color and Android floating lyrics overlay.
 - `flutter test --no-pub --reporter expanded -j 1` passed: 139/139.
 - `flutter analyze --no-pub`: `ERROR_COUNT=0`, `WARNING_COUNT=0`, `INFO_COUNT=416`; remaining items are existing info-level lints.
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 80,360,120 bytes / 76.64 MB
 - SHA256: `D329607B776900B16C4D5E1A1ABB9522D148E82012B2A845837F3C55C63844FE`
 - LastWriteTime: `2026-05-30 17:53:46`
@@ -3898,8 +4254,8 @@ Renamed the project directory from `Mconnect` to `Mconnect-Music_connect` and ve
 
 ### Changes
 
-- Moved the project to `D:\Code_Work\My_Projects\Mconnect-Music_connect`.
-- Removed the old `D:\Code_Work\My_Projects\Mconnect` residual directory after confirming it only contained leftover generated build cache from the interrupted move.
+- Moved the project to `<repo>`.
+- Removed the old `<repo>\Mconnect` residual directory after confirming it only contained leftover generated build cache from the interrupted move.
 - Updated current local project documentation path references in `PROJECT.md`.
 
 ### Verification
@@ -3909,7 +4265,7 @@ Renamed the project directory from `Mconnect` to `Mconnect-Music_connect` and ve
 - `flutter test --no-pub --reporter expanded -j 1` passed: 127/127.
 - `flutter analyze --no-pub` check: `ERROR_COUNT=0`, `WARNING_COUNT=0`, `INFO_COUNT=417`; the remaining items are existing info-level lints.
 - `flutter build apk --release --no-pub` passed from the new directory.
-- APK path: `D:\Code_Work\My_Projects\Mconnect-Music_connect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 79,884,024 bytes / 76.18 MB
 - SHA256: `9CA01DC1AC79DBF0F6C94BEE6086996D254C8D0B6208090B7C51232FA0641DC5`
 - LastWriteTime: `2026-05-29 20:29:55`
@@ -3952,7 +4308,7 @@ Built a release APK after applying the new Mconnect launcher icon and splash ass
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 79,883,792 bytes / 76.18 MB
 - SHA256: `49B9C52DF2B07A72647A3B315C2D8FB448D0FA6CC9A29135D792EB66203366FB`
 - LastWriteTime: `2026-05-29 20:01:37`
@@ -4035,7 +4391,7 @@ Built a release APK from the current workspace state.
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,303,792 bytes / 74.68 MB
 - SHA256: `8EAB2049062482F44ADCF72FE68B0B5781A572623BC2B8E3FCF8B095DBEA8CA0`
 - LastWriteTime: `2026-05-29 19:28:47`
@@ -4106,7 +4462,7 @@ Implemented the download-directory workflow requested by the user.
 - `flutter test --no-pub --reporter expanded -j 1` passed: 124/124.
 - `flutter analyze --no-pub`: `ERROR_WARNING_COUNT=0`, `INFO_COUNT=417`; remaining items are existing info-level lints.
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,303,792 bytes / 74.68 MB
 - SHA256: `77C9CC0C5BCE6CA756DCB424C6A817AB06769BAB2AB51B33BA1534FD0AF05C0A`
 - LastWriteTime: `2026-05-29 18:48:34`
@@ -4118,7 +4474,7 @@ Built a new release APK after the full player initial progress synchronization f
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,286,664 bytes / 74.66 MB
 - SHA256: `5D3AC94179E213B1225522DEB44DF6B5AA04689F3C3594E434BDB1BAAC36E4CB`
 - LastWriteTime: `2026-05-29 17:56:16`
@@ -4186,7 +4542,7 @@ Fixed the remaining Kugou VIP playback session gap exposed by the user's log:
 - `flutter test --no-pub --reporter expanded` passed: 117/117.
 - `flutter analyze --no-pub`: `ERROR_WARNING_COUNT=0`, `INFO_COUNT=418`; remaining items are existing info-level lints.
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,286,664 bytes / 74.66 MB
 - SHA256: `2AD0A25C149628C336FFECF279C965F6CF87013205217F64769235DA6AAB3D20`
 - LastWriteTime: `2026-05-29 17:40:52`
@@ -4204,7 +4560,7 @@ Rebuilt the release APK on user request and verified the output artifact.
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,270,148 bytes / 74.64 MB
 - SHA256: `19AE4FF4C24FB7138510044B9F13B4DBD804BC44EAAD547AACD03E3AA6523718`
 - LastWriteTime: `2026-05-29 17:00:56`
@@ -4249,7 +4605,7 @@ Implemented the Kugou VIP playback plan and checked the request-level VIP playba
 - `flutter test --no-pub --reporter expanded` passed: 112/112.
 - `flutter analyze --no-pub`: `ERROR_WARNING_COUNT=0`, `INFO_COUNT=418`; remaining items are existing info-level lints.
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,270,148 bytes / 74.64 MB
 - SHA256: `19AE4FF4C24FB7138510044B9F13B4DBD804BC44EAAD547AACD03E3AA6523718`
 - LastWriteTime: `2026-05-29 16:53:59`
@@ -4287,7 +4643,7 @@ Built a new release APK after the Kugou playback URL fallback and mini player pr
 ### Verification
 
 - `flutter build apk --release --no-pub` passed.
-- APK path: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- APK path: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,270,148 bytes / 74.64 MB
 - SHA256: `AA1E5A4F43A26A444C8A95483A7C7E1849677A4FB1106722374E7464DA33619B`
 - LastWriteTime: `2026-05-29 15:56:13`
@@ -4331,7 +4687,7 @@ This change fixes two playback issues reported by the user:
 本次按用户要求，在加入播放记忆与断点恢复功能后重新生�?release APK，并完成产物校验�?
 ### 验证结果
 
-- `flutter build apk --release --no-pub` 构建通过�?- APK 路径: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- `flutter build apk --release --no-pub` 构建通过�?- APK 路径: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,253,764 bytes / 74.63 MB
 - SHA256: `F59EC0DCBA9293E50A584845893EDCE12D67291B58FF3A5FE4D78CAB7CB0070B`
 - LastWriteTime: `2026-05-29 14:50:04`
@@ -4365,7 +4721,7 @@ This change fixes two playback issues reported by the user:
 本次按用户要求在歌单分页导入、我的歌单编辑和长列表滚动条修复后重新生�?release APK�?
 ### 验证结果
 
-- `flutter build apk --release --no-pub` 构建通过�?- APK 路径: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- `flutter build apk --release --no-pub` 构建通过�?- APK 路径: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 78,155,460 bytes / 74.53 MB
 - SHA256: `33E51ED1D4BB277AB28034AD35CE84F247C1932BE5A74D6B9C525AF7B4DD4D12`
 - LastWriteTime: `2026-05-29 13:34:19`
@@ -4389,7 +4745,7 @@ This change fixes two playback issues reported by the user:
 本次按用户请求重新生�?release APK，并对输出产物做文件级校验�?
 ### 验证结果
 
-- `flutter build apk --release --no-pub` 构建通过�?- APK 路径: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- `flutter build apk --release --no-pub` 构建通过�?- APK 路径: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
 - Size: 77,876,856 bytes / 74.27 MB
 - SHA256: `C4D320ECE5340473C55C691B10211D00300621A3EEB820C250C431799AC48C6E`
 - LastWriteTime: `2026-05-29 12:50:46`
@@ -4425,7 +4781,7 @@ This change fixes two playback issues reported by the user:
   - 点击歌单前增加路由保护；缺少可访�?ID 时提示刷新，不调�?`context.push()`�?
 ### 验证
 
-- 新增回归测试先失败，覆盖酷狗新建返回�?ID、QQ 新建只有 `dirid`、provider 拒绝不可路由歌单�?- `flutter test --no-pub test\platform_playlists_provider_test.dart test\kugou_playlist_test.dart test\qq_platform_test.dart --reporter expanded` 通过�?6/16�?- `flutter test --no-pub` 通过�?4/74�?- `flutter analyze --no-pub` 过滤 error/warning 后：`ERROR_WARNING_COUNT=0`；剩余为既有 info �?lint 提示�?- `flutter build apk --release --no-pub` 通过�?- APK: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- 新增回归测试先失败，覆盖酷狗新建返回�?ID、QQ 新建只有 `dirid`、provider 拒绝不可路由歌单�?- `flutter test --no-pub test\platform_playlists_provider_test.dart test\kugou_playlist_test.dart test\qq_platform_test.dart --reporter expanded` 通过�?6/16�?- `flutter test --no-pub` 通过�?4/74�?- `flutter analyze --no-pub` 过滤 error/warning 后：`ERROR_WARNING_COUNT=0`；剩余为既有 info �?lint 提示�?- `flutter build apk --release --no-pub` 通过�?- APK: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 77,794,936 bytes / 74.19 MB
   - SHA256: `7E8F11F56105F0549260FCC871FCD7F044A05C3FC5A714839DD1B905DF34A814`
 
@@ -4454,7 +4810,7 @@ This change fixes two playback issues reported by the user:
 
 ### 验证
 
-- 新增回归测试先失败，覆盖 QQ `cdlist` 歌曲结构、QQ 新建�?`dirid -> dissid` 反查、酷�?created/collected 容器合并、酷�?`listid` 详情 fallback、我的歌单持久化与去重�?- `flutter test --no-pub` 通过�?1/71�?- `flutter analyze --no-pub` 过滤 error/warning 后：`ERROR_WARNING_COUNT=0`；剩余为既有 info �?lint 提示�?- `flutter build apk --release --no-pub` 通过�?- APK: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- 新增回归测试先失败，覆盖 QQ `cdlist` 歌曲结构、QQ 新建�?`dirid -> dissid` 反查、酷�?created/collected 容器合并、酷�?`listid` 详情 fallback、我的歌单持久化与去重�?- `flutter test --no-pub` 通过�?1/71�?- `flutter analyze --no-pub` 过滤 error/warning 后：`ERROR_WARNING_COUNT=0`；剩余为既有 info �?lint 提示�?- `flutter build apk --release --no-pub` 通过�?- APK: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 77,794,936 bytes / 74.19 MB
   - SHA256: `D213E879A36C05BF4CA4AEE068CD65B8CE33B306D86F1311EF4FD1847F2A4C56`
 
@@ -4475,7 +4831,7 @@ This change fixes two playback issues reported by the user:
 
 ### 验证
 
-- `flutter test --no-pub` 通过�?1/61�?- `flutter analyze --no-pub` 过滤 error/warning 后：`ERROR_WARNING_COUNT=0`；剩余为既有 info �?lint 提示�?- `flutter build apk --release --no-pub` 通过�?- APK: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- `flutter test --no-pub` 通过�?1/61�?- `flutter analyze --no-pub` 过滤 error/warning 后：`ERROR_WARNING_COUNT=0`；剩余为既有 info �?lint 提示�?- `flutter build apk --release --no-pub` 通过�?- APK: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 77,680,200 bytes / 74.08 MB
   - SHA256: `862998528722FD7120706A7E9660BDD1207819AA040D6C4043E644388E3F56D5`
 
@@ -4487,7 +4843,7 @@ This change fixes two playback issues reported by the user:
 - `lib/core/diagnostics/diagnostics_service.dart` 已有日志大小上限：默�?`maxLogBytes = 1024 * 1024`，即 1MB�?- 日志写入后会执行 `_truncateIfNeeded()`；超过上限时保留尾部近期内容，并写入 `log_truncated` 标记，避免文件持续变大�?- App 内日志路径入口仍为：`设置 -> 诊断 -> 诊断日志`�?- Android 真机日志文件通常位于：`/data/user/0/com.mconnect.mconnect/app_flutter/logs/mconnect.log`�?
 ### 验证
 
-- `flutter test --no-pub test\diagnostics_service_test.dart test\settings_page_test.dart` 通过�?/4�?- `flutter build apk --release --no-pub` 通过�?- APK: `D:\Code_Work\My_Projects\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
+- `flutter test --no-pub test\diagnostics_service_test.dart test\settings_page_test.dart` 通过�?/4�?- `flutter build apk --release --no-pub` 通过�?- APK: `<repo>\Mconnect\build\app\outputs\flutter-apk\app-release.apk`
   - Size: 77,680,200 bytes
   - SHA256: `5AC37FF934C87F54AB825C5D251AFE71951BF770B98606175E6F5BCC12A4888C`
 

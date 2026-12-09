@@ -13,6 +13,7 @@ import '../../../../core/desktop/desktop_tokens.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../models/song.dart';
+import '../../../comments/presentation/widgets/comment_entry_button.dart';
 import '../../../download/presentation/widgets/download_button.dart';
 import '../../../library/presentation/providers/likes_provider.dart';
 import '../providers/player_provider.dart';
@@ -387,6 +388,10 @@ class _NowPlayingColumn extends ConsumerWidget {
                 color: scheme.tertiary,
                 icon: Icons.swap_horiz,
               ),
+            // 评论入口：与"标准/喜欢/下载"同一排（用户 2026-12-07 反馈"全屏播放器
+            // 里根本没有评论区"）。这一排紧贴进度条上方，是全屏页里离播放状态最近
+            // 的控件组；标题栏那处上一轮已撤掉，避免两处重复。
+            CommentEntryButton(song: song, compact: true, iconSize: 19),
             IconButton(
               tooltip: liked ? '取消喜欢' : '喜欢',
               onPressed: () =>

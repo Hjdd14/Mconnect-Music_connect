@@ -873,4 +873,165 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get desktopPreventSleepSubtitle =>
       'Keep the machine awake during playback, and release it when paused';
+
+  @override
+  String get commentsTitle => 'Comments';
+
+  @override
+  String get commentsHot => 'Top comments';
+
+  @override
+  String get commentsLatest => 'Newest';
+
+  @override
+  String get commentsEmpty => 'No comments yet';
+
+  @override
+  String get commentsNoHot => 'No top comments yet';
+
+  @override
+  String get commentsLoadMore => 'Load more';
+
+  @override
+  String get commentsNoMore => 'No more comments';
+
+  @override
+  String get commentsRetry => 'Retry';
+
+  @override
+  String get commentsSend => 'Send';
+
+  @override
+  String get commentsLoginToPost => 'Sign in to comment';
+
+  @override
+  String get commentsSendSuccess => 'Comment posted';
+
+  @override
+  String get commentsSendFailed => 'Could not post the comment';
+
+  @override
+  String get commentsNeedLogin => 'Not signed in';
+
+  @override
+  String get commentsTooFrequent => 'Too many attempts, please try again later';
+
+  @override
+  String commentsCount(int count) {
+    return '$count comments';
+  }
+
+  @override
+  String get commentsReadFailed => 'Comments are unavailable right now';
+
+  @override
+  String get settingsComments => 'Comments';
+
+  @override
+  String get settingsCommentsSubtitle =>
+      'Show the comment entry on the player page; when off, no comment request is made';
+
+  @override
+  String get settingsAllowPostingComments => 'Allow posting comments';
+
+  @override
+  String get settingsAllowPostingCommentsSubtitle =>
+      'When off, comments are read-only and the composer is hidden';
+
+  @override
+  String get queuePlaySimilar => 'Play similar songs';
+
+  @override
+  String queuePlaySimilarAdded(int count) {
+    return 'Added $count similar songs';
+  }
+
+  @override
+  String get queuePlaySimilarEmpty => 'No similar songs could be added';
+
+  @override
+  String get discoverySceneCommute => 'Commute';
+
+  @override
+  String get discoverySceneLateNight => 'Late night';
+
+  @override
+  String get discoverySceneFocus => 'Focus';
+
+  @override
+  String get discoverySceneWorkout => 'Workout';
+
+  @override
+  String get discoverySceneRainy => 'Rainy day';
+
+  @override
+  String get discoverySceneShower => 'Shower';
+
+  @override
+  String get discoverySceneSlacking => 'Slacking off';
+
+  @override
+  String get discoverySceneBedtime => 'Bedtime';
+
+  @override
+  String get discoverySceneSignedOutTitle =>
+      'Sign in to a music platform first';
+
+  @override
+  String get discoverySceneSignedOutMessage =>
+      'Scene playlists are assembled from searches on the platforms you are signed in to.';
+
+  @override
+  String get discoverySceneEmptyTitle => 'Nothing found for this scene';
+
+  @override
+  String get discoverySceneEmptyMessage =>
+      'These keywords returned no songs. Try another scene.';
+
+  @override
+  String get discoverySceneLoadFailedTitle =>
+      'Could not build this scene playlist';
+
+  @override
+  String get discoverySceneLoadFailedMessage =>
+      'Every signed-in platform failed to answer. Check your network and try again.';
+
+  @override
+  String get discoveryScenePlayAll => 'Play all';
+
+  @override
+  String get discoverySceneRefresh => 'Refresh';
+
+  @override
+  String discoverySceneSongCount(int count) {
+    return '$count songs';
+  }
+
+  @override
+  String get lyricsStudioDurationCustom => 'Custom';
+
+  @override
+  String get lyricsStudioDurationCustomHint =>
+      '0–1000 ms, 0 turns transitions off';
+
+  @override
+  String get lyricsStudioDurationInvalid => 'Enter a number between 0 and 1000';
+
+  @override
+  String get lyricsStudioSmartDuration => 'Smart duration (per line)';
+
+  @override
+  String get lyricsStudioSmartDurationSubtitle =>
+      'Per line: 120–600 ms, never more than 35% of that line, so it stays visible without covering the lyrics';
+
+  @override
+  String get lyricsStudioDurationTitle => 'Duration';
+
+  @override
+  String get lyricsStudioDurationOff => 'Off';
+
+  @override
+  String lyricsStudioDurationMs(int value) {
+    return '$value ms';
+  }
 }

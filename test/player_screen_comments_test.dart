@@ -1,0 +1,173 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mconnect/features/comments/presentation/providers/comments_settings_provider.dart';
+import 'package:mconnect/features/comments/presentation/widgets/comments_sheet.dart';
+import 'package:mconnect/features/library/presentation/providers/my_playlists_provider.dart';
+import 'package:mconnect/features/player/data/playback_keep_alive_service.dart';
+import 'package:mconnect/features/player/data/playback_notification_service.dart';
+import 'package:mconnect/features/player/presentation/providers/player_provider.dart';
+import 'package:mconnect/features/player/presentation/screens/player_screen.dart';
+import 'package:mconnect/models/artist.dart';
+import 'package:mconnect/models/music_comment.dart';
+import 'package:mconnect/models/platform_type.dart';
+import 'package:mconnect/models/playlist.dart';
+import 'package:mconnect/models/song.dart';
+import 'package:mconnect/platform/base/platform_registry.dart';
+
+import 'fake_music_platform.dart';
+import 'support/content_page_fakes.dart';
+
+const _song = Song(
+  id: 'song-1',
+  platform: PlatformType.netease,
+  name: '正在播放的歌',
+  artists: [Artist(id: 'a1', name: '歌手')],
+);
+
+/// 播放页需要一条"正在播放"的歌才会渲染 actions 区。
+class _SeededPlayer extends PlayerNotifier {
+  _SeededPlayer()
+    : super(
+        audioController: IdleAudioController(),
+        audioControllerFactory: IdleAudioController.new,
+        keepAliveController: const NoopPlaybackKeepAliveController(),
+        notificationController: const NoopPlaybackNotificationController(),
+        stuckWatchdogInterval: Duration.zero,
+      ) {
+    state = state.copyWith(
+      currentSong: _song,
+      playlist: const [_song],
+      currentIndex: 0,
+    );
+  }
+}
+
+/// 歌单选择器在自己的 initState 里 `ref.read(myPlaylistsProvider.notifier).load()`，
+/// 而 [MyPlaylistsNotifier.load] 第一行就同步改 state —— 在 build 期间改 provider
+/// 会直接触发 Riverpod 的断言。这里换成"不碰 state"的实现，让本文件只测播放页
+/// 自己的行为（选择器本身有自己的测试文件）。
+class _QuietMyPlaylists extends MyPlaylistsNotifier {
+  @override
+  Future<void> load() async {}
+}
+
+Future<void> _pumpPlayerScreen(
+  WidgetTester tester, {
+  required FakeMusicPlatform platform,
+  bool commentsEnabled = true,
+}) async {
+  PlatformRegistry.register(platform);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        playerProvider.overrideWith((ref) => _SeededPlayer()),
+        commentsSettingsStoreProvider.overrideWithValue(
+          MemoryCommentsSettingsStore({'enabled': commentsEnabled}),
+        ),
+        myPlaylistsProvider.overrideWith((ref) => _QuietMyPlaylists()),
+      ],
+      child: const MaterialApp(home: PlayerScreen()),
+    ),
+  );
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('播放页 icon 组里出现评论入口', (tester) async {
+    await _pumpPlayerScreen(
+      tester,
+      platform: FakeMusicPlatform()
+        ..pageBuilder = (_) => CommentPage.empty,
+    );
+
+    expect(find.byKey(const ValueKey('comments_entry_button')), findsOneWidget);
+  });
+
+  testWidgets('设置关掉评论后播放页不渲染入口', (tester) async {
+    final platform = FakeMusicPlatform();
+    await _pumpPlayerScreen(
+      tester,
+      platform: platform,
+      commentsEnabled: false,
+    );
+
+    expect(find.byKey(const ValueKey('comments_entry_button')), findsNothing);
+    expect(platform.requests, isEmpty);
+  });
+
+  testWidgets('平台不支持评论时不渲染入口', (tester) async {
+    await _pumpPlayerScreen(
+      tester,
+      platform: FakeMusicPlatform(commentSupport: false),
+    );
+
+    expect(find.byKey(const ValueKey('comments_entry_button')), findsNothing);
+  });
+
+  testWidgets('更多菜单里有评论项，点了打开评论弹层', (tester) async {
+    final platform = FakeMusicPlatform()
+      ..pageBuilder = (_) => CommentPage(
+        latest: [
+          MusicComment(
+            id: 'c1',
+            content: '来自弹层的评论',
+            createdAt: DateTime(2026, 11, 18),
+            authorName: '用户',
+          ),
+        ],
+        total: 1,
+      );
+    await _pumpPlayerScreen(tester, platform: platform);
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    expect(find.text('评论'), findsOneWidget);
+
+    await tester.tap(find.text('评论'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CommentsSheet), findsOneWidget);
+    expect(find.text('来自弹层的评论'), findsOneWidget);
+  });
+
+  testWidgets('入口按钮直接打开评论弹层', (tester) async {
+    await _pumpPlayerScreen(
+      tester,
+      platform: FakeMusicPlatform()..pageBuilder = (_) => CommentPage.empty,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('comments_entry_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CommentsSheet), findsOneWidget);
+  });
+
+  testWidgets('加歌单失败的 toast 带重试按钮', (tester) async {
+    final platform = FakeMusicPlatform()
+      // 目标歌单必须挂在"已注册的平台"上：选择器是按 playlist.platform 去
+      // PlatformRegistry 取实现的，挂一个没注册的平台会走 catch 分支，测到的
+      // 就不是"平台拒绝"而是"平台不存在"。
+      ..userPlaylists = const [
+        Playlist(id: 'p1', name: '我的歌单', platform: PlatformType.netease),
+      ];
+    // addSongToPlaylist 用基类默认（false），正好模拟"平台拒绝/失败"。
+    await _pumpPlayerScreen(tester, platform: platform);
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加到平台歌单'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('我的歌单'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('添加失败'), findsOneWidget);
+    expect(
+      find.byType(SnackBarAction),
+      findsOneWidget,
+      reason: '失败提示必须带重试，否则用户只能退出播放页再进来一遍',
+    );
+    expect(find.text('重试'), findsOneWidget);
+  });
+}

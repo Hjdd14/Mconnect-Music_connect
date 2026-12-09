@@ -9,7 +9,7 @@
 | 项目 | 值 |
 |------|-----|
 | 名称 | Mconnect |
-| 版本 | 1.6.0+25 |
+| 版本 | 1.7.0+26 |
 | Application ID | com.mconnect.mconnect |
 | 技术栈 | Flutter 3.47.5 / Dart 3.13.4 |
 | 平台 | Android（主）+ Windows 桌面端口（`windows/`，含自研原生悬浮歌词窗口与 Inno Setup 安装器） |
@@ -98,7 +98,7 @@
 ## 3. 目录结构
 
 ```
-D:\Code_Work\My_Projects\Mconnect-Music_connect\
+<repo>\
 ├── android/                          # Android 原生
 │   └── app/
 │       ├── build.gradle.kts          # 构建配置
@@ -413,7 +413,7 @@ class LyricsDocument {
 
 ### 6.1 环境要求
 
-- Flutter 3.47.5 (路径: `C:\Users\PC\flutter\flutter`)
+- Flutter 3.47.5 (路径: `%USERPROFILE%\flutter\flutter`)
 - Dart 3.13.4
 - Android SDK
 - Java 17
@@ -421,7 +421,7 @@ class LyricsDocument {
 ### 6.2 依赖安装
 
 ```bash
-cd D:\Code_Work\My_Projects\Mconnect-Music_connect
+cd <repo>
 flutter pub get
 ```
 
@@ -608,6 +608,8 @@ dart run scripts/test_kugou_info.dart
 | `/album/:platform/:id` | AlbumPage（`?name=`） | 默认 |
 | `/artist/:platform/:id` | ArtistPage（`?name=`） | 默认 |
 | `/new-songs` | NewSongsPage | 默认 |
+| `/scene/:id` | SceneSongsPage（未知 id 重定向到 `/`） | 默认 |
+| `/yearly-review` | YearlyReviewPage | 默认 |
 | `/backup` | BackupPage | 默认 |
 | `/settings` | SettingsPage | 默认 |
 | `/settings/accounts` | SettingsAccountsPage | 默认 |

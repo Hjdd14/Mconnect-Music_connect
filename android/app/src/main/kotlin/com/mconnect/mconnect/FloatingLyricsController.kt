@@ -70,6 +70,19 @@ class FloatingLyricsController(
     private var lyricText: TextView? = null
     private var nextText: TextView? = null
     private var translationText: TextView? = null
+
+    /** 换行入场动画（19 个 transition id 见 FloatingLyricsLineAnimator）。 */
+    private val lineAnimator = FloatingLyricsLineAnimator()
+
+    /** 最新一次 update 下发的动画参数；缺省值与 Dart 侧默认值一致。 */
+    private var lineAnimationTransition = DEFAULT_LINE_ANIMATION_TRANSITION
+    private var lineAnimationDurationMs = DEFAULT_LINE_ANIMATION_MS
+    private var lineAnimationEasing = DEFAULT_LINE_ANIMATION_EASING
+    private var lineAnimationReduceMotion = false
+
+    /** 上一次收到的 lineIndex，用来识别拖动进度条造成的跳行。 */
+    private var lineAnimationLastIndex = -1
+    private var lineAnimationSeekJump = false
     private var controlRow: LinearLayout? = null
     private var settingsRow: LinearLayout? = null
     private var lockButton: ImageView? = null
@@ -712,6 +725,7 @@ class FloatingLyricsController(
             shadow = number(data["shadowOpacity"], shadowOpacity).coerceIn(0.0, 1.0),
             background = intColor(data["backgroundColor"], backgroundColor),
         )
+        applyLineAnimationOptions(data)
         applyTexts(
             text = string(data["text"]),
             next = string(data["nextText"]),
@@ -828,6 +842,7 @@ class FloatingLyricsController(
     }
 
     private fun applyTexts(text: String, next: String, translation: String) {
+        val previousLine = appliedLyricText
         if (appliedLyricText != text) {
             appliedLyricText = text
             // The line changed: the new one starts unplayed, so drop the color
@@ -856,6 +871,74 @@ class FloatingLyricsController(
                 visibility = if (translation.isBlank()) View.GONE else View.VISIBLE
             }
         }
+        // 只有"真的换了行"才播动画：首次显示（上一行为空）、同行的进度/样式
+        // 更新、以及 seek 跳行都不该播。
+        val lineChanged = previousLine != null && previousLine != text && text.isNotBlank()
+        if (lineChanged) {
+            playLineTransition()
+        } else {
+            lineAnimationSeekJump = false
+        }
+    }
+
+    /**
+     * 换行时播一次入场动画。
+     *
+     * 时序：文本已经 setText 完再播，动画的第一帧（alpha 0）会在同一帧内落下，
+     * 所以不会先闪一下完整文字。尺寸取当前行的实测宽高——MATCH_PARENT 的宽度
+     * 决定横向位移的幅度，行高决定纵向位移的幅度。
+     */
+    private fun playLineTransition() {
+        val targets = listOfNotNull(lyricText, translationText, nextText)
+        if (targets.isEmpty()) return
+        val width = (lyricText?.width ?: 0).takeIf { it > 0 } ?: (overlayView?.width ?: 0)
+        val height = (lyricText?.height ?: 0).takeIf { it > 0 } ?: 0
+        val seekJump = lineAnimationSeekJump
+        lineAnimationSeekJump = false
+        lineAnimator.play(
+            targets = targets,
+            transitionId = lineAnimationTransition,
+            durationMs = lineAnimationDurationMs,
+            easingId = lineAnimationEasing,
+            // seek 跳行按"用户要求硬切"处理，和 reduceMotion 走同一条路径。
+            reduceMotion = lineAnimationReduceMotion || seekJump,
+            widthPx = width,
+            heightPx = height,
+        )
+    }
+
+    /**
+     * 解析行切换动画参数（AndroidFloatingLyricsSink 组装的 map）。
+     *
+     * transitionDurationMs 是三档语义（与 Dart 的 LyricsTransitionDuration 一致）：
+     *   -1 = 不覆盖，用设置里的 animationDurationMs（缺键时也是这一档）
+     *    0 = 这一帧硬切（用户关掉过渡，或拖动进度条跳行）
+     *   >0 = 用这一帧自己的时长（按句自适应）
+     */
+    private fun applyLineAnimationOptions(data: Map<*, *>) {
+        val transition = string(data["lineAnimation"])
+        lineAnimationTransition =
+            if (transition.isBlank()) DEFAULT_LINE_ANIMATION_TRANSITION else transition
+        val easing = string(data["easing"])
+        lineAnimationEasing =
+            if (easing.isBlank()) DEFAULT_LINE_ANIMATION_EASING else easing
+        // 缺键按 -1（不覆盖）处理；0 必须保留成"硬切"，不要写回 > 0。
+        val transitionMs = number(data["transitionDurationMs"], -1.0).toInt()
+        val fallbackMs = number(
+            data["animationDurationMs"],
+            DEFAULT_LINE_ANIMATION_MS.toDouble(),
+        ).toInt()
+        // >= 0 而不是 > 0：0 是"这一帧硬切"，被 "> 0" 吞掉就会变成"沿用设置"。
+        lineAnimationDurationMs = (if (transitionMs >= 0) transitionMs else fallbackMs)
+            .coerceIn(0, MAX_LINE_ANIMATION_MS)
+        lineAnimationReduceMotion = bool(data["reduceMotion"], false)
+
+        // 拖动进度条时 lineIndex 会整段跳（|delta| > 1），那不是"唱到下一句"；
+        // 给它播动画会让整块文字乱飞，所以这一帧直接硬切。
+        val index = number(data["lineIndex"], -1.0).toInt()
+        lineAnimationSeekJump = lineAnimationLastIndex >= 0 && index >= 0 &&
+            abs(index - lineAnimationLastIndex) > 1
+        if (index >= 0) lineAnimationLastIndex = index
     }
 
     /**
@@ -931,7 +1014,15 @@ class FloatingLyricsController(
         if (total <= 0) return
 
         val scaled = appliedProgress * total
-        val whole = scaled.toInt().coerceIn(0, total)
+        // 末字保满：progress 只有到 1.0 才会让 whole == total，而最后一个锚点
+        // 通常落在换行前 200ms 左右，靠外推追 1.0 时容易被换行打断，于是最后
+        // 一个字永远染不满。>= 0.999 直接判成整句唱完（与 Dart 侧
+        // kSweepCompleteLeadMs 同义）。
+        val whole = if (appliedProgress >= 0.999) {
+            total
+        } else {
+            scaled.toInt().coerceIn(0, total)
+        }
         val fraction = (scaled - whole).coerceIn(0.0, 1.0)
         // Quantize the blend so we do not rewrite spans at frame rate.
         val step = if (whole >= total) {
@@ -1148,6 +1239,11 @@ class FloatingLyricsController(
 
     private fun removeOverlay() {
         stopFrameLoop()
+        // 动画持有三块 TextView 的引用；窗口被移除时必须取消并复位，
+        // 否则下一次创建窗口的第一行会继承上一次的形变。
+        lineAnimator.cancel()
+        lineAnimationLastIndex = -1
+        lineAnimationSeekJump = false
         overlayView?.let {
             try {
                 windowManager.removeView(it)
@@ -1280,6 +1376,14 @@ class FloatingLyricsController(
         const val TRANSLATION_FONT_SCALE = 0.62f
         const val TRANSLATION_ALPHA = 0.55f
         const val FRAME_INTERVAL_MS = 16L
+
+        /** 行切换动画：与 Dart 侧 LyricsAnimationCatalog 的默认值对齐。 */
+        const val DEFAULT_LINE_ANIMATION_TRANSITION = "fade"
+        const val DEFAULT_LINE_ANIMATION_MS = 220
+        const val DEFAULT_LINE_ANIMATION_EASING = "easeOut"
+
+        /** 协议上限：桌面端 ClampInt(0, 1000)，这边跟同一个数。 */
+        const val MAX_LINE_ANIMATION_MS = 1000
         const val TAG = "FloatingLyrics"
         /** Steps the boundary character blends from base to highlight color. */
         const val BLEND_STEPS = 24

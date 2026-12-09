@@ -2,14 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../features/comments/presentation/widgets/comment_entry_button.dart';
 import '../../features/download/presentation/widgets/download_button.dart';
 import '../../features/library/presentation/providers/likes_provider.dart';
 import '../../features/player/presentation/providers/player_provider.dart';
 import '../../features/player/presentation/widgets/lyrics_display.dart';
 import '../../features/player/presentation/widgets/quality_bottom_sheet.dart';
 import '../../models/song.dart';
+import '../router/player_route.dart';
 import 'desktop_empty_state.dart';
 import 'desktop_network_image.dart';
 import 'desktop_panel_provider.dart';
@@ -248,6 +249,8 @@ class _NowPlaying extends ConsumerWidget {
                 ),
               ),
               const Spacer(),
+              // 与底部播放栏同一个位置逻辑：紧贴进度条上方那一排。
+              CommentEntryButton(song: song, compact: true, iconSize: 20),
               IconButton(
                 tooltip: liked ? '取消喜欢' : '喜欢',
                 onPressed: () => unawaited(
@@ -332,7 +335,7 @@ class _NowPlaying extends ConsumerWidget {
           ),
           const SizedBox(height: DesktopSpacing.sm),
           OutlinedButton.icon(
-            onPressed: () => context.push('/player'),
+            onPressed: () => pushPlayerOnce(context),
             icon: const Icon(Icons.open_in_full, size: 16),
             label: const Text('沉浸播放'),
           ),

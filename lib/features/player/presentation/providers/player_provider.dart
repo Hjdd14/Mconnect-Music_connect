@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart' show AudioPlayer, ProcessingState;
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/diagnostics/diagnostics_service.dart';
+import '../../../../core/network/connectivity_provider.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/platform_http.dart';
 import '../../../../core/source_matching/drift_source_match_cache_store.dart';
@@ -396,6 +397,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   final int _maxFailureChainSkips;
 
   final bool Function() _isOfflineModeEnabled;
+
+  /// 设备当前是否在线（radio 状态）。默认"在线"，因此未注入时行为与改动前一致。
+  ///
+  /// 用途只有一个：断网时**不要**把"取不到流"当成"这首歌坏了"而去跳下一首。
+  /// 在此之前，地铁/电梯里断网会连跳最多 [_maxFailureChainSkips] 首歌，用户看到的
+  /// 是"它自己跳歌"，而不是"网络断了"。
+  final bool Function() _isOnline;
   final Future<void> Function()? _toggleFloatingLyrics;
   final bool Function() _isFloatingLyricsEnabled;
   final List<StreamSubscription> _subscriptions = [];
@@ -492,6 +500,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     this._invalidateCrossSource,
     this._maxFailureChainSkips = 3,
     bool Function()? isOfflineModeEnabled,
+    bool Function()? isOnline,
     this._toggleFloatingLyrics,
     bool Function()? isFloatingLyricsEnabled,
     this._playbackHealthCheckInterval = const Duration(seconds: 5),
@@ -519,6 +528,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
            MethodChannelPlaybackKeepAliveController.instance,
        _isSongLiked = isSongLiked ?? ((_) => false),
        _isOfflineModeEnabled = isOfflineModeEnabled ?? (() => false),
+       _isOnline = isOnline ?? (() => true),
        _isFloatingLyricsEnabled = isFloatingLyricsEnabled ?? (() => false),
        super(const PlayerState()) {
     _notificationController.attach(
@@ -1514,9 +1524,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
 
   /// 队列里还有没有"可跳的下一首"。
   ///
-  /// 三个例外都返回 false：只剩这一首、单曲循环（跳等于重放坏歌）、失败链已经连续
-  /// 跳了 [_maxFailureChainSkips] 次（`repeat: all` + 全队列取不到流时不能无限跳）。
+  /// 四个例外都返回 false：**离线**（跳了也放不出来，只会让用户以为播放器发疯）、
+  /// 只剩这一首、单曲循环（跳等于重放坏歌）、失败链已经连续跳了
+  /// [_maxFailureChainSkips] 次（`repeat: all` + 全队列取不到流时不能无限跳）。
   bool _canSkipAfterPlaybackFailure() {
+    // 断网时必须排在最前面：此时"取不到流"是网络问题，不是这首歌有问题。
+    // 继续跳下去会连跳 [_maxFailureChainSkips] 首，用户看到的是"它自己跳歌"。
+    if (!_isOnline()) return false;
     if (_failureChainSkips >= _maxFailureChainSkips) return false;
     if (state.repeatMode == RepeatMode.one) return false;
     final playlist = state.playlist;
@@ -1982,6 +1996,68 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
+  /// 在队列末尾追加"和当前这首歌相似"的若干首，返回真正加进去的条数。
+  ///
+  /// 为什么用"主艺术家搜索"而不是平台的相似歌曲接口：三家的 simiSong 类端点匿名
+  /// 基本拿不到数据（网易云匿名返回空数组、QQ 的 music.similar 返回 500003），而
+  /// "用主艺术家搜索"在三家都能用，也不依赖登录。它不完美（只是同一个艺人的其他
+  /// 歌），但**一定有效** —— 这比一个有时空手的"智能推荐"诚实。
+  ///
+  /// 刻意做成**显式动作**（队列页按钮），不自动挂在 skipToNext 上：自动续播一旦
+  /// 取流失败，就会和失败链叠在一起，制造新的"自己跳歌"。
+  ///
+  /// 去重口径是 [Song.dedupeKey]（跨平台同一录音算同一首），并额外排除
+  /// (id, platform) 完全相同的队列成员 —— 否则同一首会被加两遍。
+  Future<int> extendQueueWithSimilar({int want = 10}) async {
+    final current = state.currentSong;
+    if (current == null || want <= 0) return 0;
+    final artist = current.artists.isEmpty ? '' : current.artists.first.name;
+    if (artist.trim().isEmpty) return 0;
+
+    final seenKeys = <String>{
+      for (final song in state.playlist) song.dedupeKey,
+    };
+    final seenIds = <String>{
+      for (final song in state.playlist) '${song.platform.name}:${song.id}',
+    };
+
+    try {
+      final platform = _platformResolver(current.platform);
+      final results = await platform.search(artist, limit: 20);
+      var added = 0;
+      for (final candidate in results) {
+        if (added >= want) break;
+        if (seenKeys.contains(candidate.dedupeKey)) continue;
+        final idKey = '${candidate.platform.name}:${candidate.id}';
+        if (seenIds.contains(idKey)) continue;
+        seenKeys.add(candidate.dedupeKey);
+        seenIds.add(idKey);
+        addToQueue(candidate);
+        added++;
+      }
+      if (added > 0) _schedulePlaybackMemorySave();
+      DiagnosticsService.instance.record(
+        'player',
+        'queue_extended_with_similar',
+        data: {
+          'seed_song_id': current.id,
+          'platform': current.platform.name,
+          'artist': artist,
+          'added': added,
+        },
+      );
+      return added;
+    } catch (error, stack) {
+      DiagnosticsService.instance.recordError(
+        'player.extendQueueWithSimilar',
+        error,
+        stack,
+        data: {'song_id': current.id, 'platform': current.platform.name},
+      );
+      return 0;
+    }
+  }
+
   /// Inserts [song] right after the current track ("下一首播放").
   ///
   /// Does **not** interrupt playback: this only rewrites the queue, it never
@@ -2222,6 +2298,10 @@ final playerProvider = StateNotifierProvider<PlayerNotifier, PlayerState>((
   );
   final notifier = PlayerNotifier(
     playbackMemoryStore: HivePlayerPlaybackMemoryStore(),
+    // 断网时不要跳曲（见 _canSkipAfterPlaybackFailure）：这里把全局网络状态接进去。
+    // 用 valueOrNull ?? true —— 尚未拿到首个事件时按"在线"处理，保持旧行为，
+    // 避免启动瞬间把失败链意外关掉。
+    isOnline: () => ref.read(networkStatusProvider).valueOrNull ?? true,
     prefetcher: prefetcher,
     invalidateCrossSource: (song, platform) =>
         sourceMatchService.invalidateCache(song, platform),

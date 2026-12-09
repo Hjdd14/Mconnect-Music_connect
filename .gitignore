@@ -184,3 +184,38 @@ android/build/
 /.mconnect_data_release/
 /.mconnect_tmp/
 /.screenshots/
+
+# 安装器启动器的中间产物
+installer/launcher/payload.exe
+installer/launcher/*.obj
+installer/launcher/*.res
+installer/launcher/RC*
+# ── 隐私与本地环境（2026-12-09 审计补充）────────────────────────────────
+
+# 本机探针脚本：里面有绝对路径、崩溃转储位置、日志路径，属于本机环境信息，不进仓库
+/tool/probe/
+
+# 崩溃转储与链接器 map：map 文件里带绝对源码路径（D:\...\src\xxx.cpp）
+*.dmp
+*.mdmp
+*.hdmp
+*.map
+
+# Visual Studio / CMake 的本机文件（含用户目录、调试配置）
+.vs/
+CMakeUserPresets.json
+*.user
+*.suo
+*.ilk
+*.exp
+
+# 安装器启动器的链接产物
+installer/launcher/*.lib
+
+# 助手/编辑器会话目录：可能含完整对话记录与本机路径
+.claude/
+.cursor/
+.codex/
+
+# 探针原始输出（抓下来的接口响应），只保留人工整理过的 .md
+/docs/research/out/

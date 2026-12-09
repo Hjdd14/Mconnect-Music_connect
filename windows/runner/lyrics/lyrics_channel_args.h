@@ -193,6 +193,9 @@ inline LyricsFrame ReadLyricsFrame(const flutter::EncodableMap& map) {
   frame.is_playing = GetBool(map, "isPlaying", false);
   frame.has_song = GetBool(map, "hasSong", false);
   frame.revision = static_cast<long long>(GetInt(map, "revision", 0));
+  // -1/缺省 = 沿用 configure 的静态时长；0 = 这一帧硬切；>0 = 该帧自己的时长。
+  frame.transition_duration_ms =
+      ClampInt(GetInt(map, "transitionDurationMs", -1), -1, 1000);
   frame.word_segments = GetDoubleList(map, "wordSegments");
   // The protocol caps the segment table at 32 cumulative boundaries.
   if (frame.word_segments.size() > 32) {

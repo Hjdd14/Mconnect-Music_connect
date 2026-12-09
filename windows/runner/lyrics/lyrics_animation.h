@@ -79,6 +79,7 @@ class LineAnimator {
   LineTransition transition() const { return transition_; }
   LineTransition resolved_transition() const { return resolved_; }
   int duration_ms() const { return duration_ms_; }
+  bool reduce_motion() const { return reduce_motion_; }
   const std::wstring& previous_text() const { return previous_text_; }
   const std::wstring& previous_translation() const {
     return previous_translation_;
@@ -89,7 +90,9 @@ class LineAnimator {
   LineTransition resolved_ = LineTransition::kFade;
   Easing easing_ = Easing::kEaseOut;
   int duration_ms_ = kDefaultLineDurationMs;
-  bool reduce_motion_ = true;
+  // False: before the first Configure() this is the anonymous-device state,
+  // and true would make "hard cut on the first frame" the default behaviour.
+  bool reduce_motion_ = false;
   bool active_ = false;
   long long start_ms_ = 0;
   std::wstring previous_text_;
@@ -117,7 +120,9 @@ class WindowAnimator {
   WindowTransition transition_ = WindowTransition::kFade;
   Easing easing_ = Easing::kEaseOut;
   int duration_ms_ = kDefaultWindowDurationMs;
-  bool reduce_motion_ = true;
+  // false：这两个成员在 Configure() 之前就是匿名设备的默认状态，
+  // true 会让「首帧硬切」成为默认行为。
+  bool reduce_motion_ = false;
   bool active_ = false;
   bool showing_ = true;
   long long start_ms_ = 0;

@@ -28,6 +28,7 @@ class LyricsOverlayFrame {
     this.artistName,
     this.albumName,
     this.coverUrl,
+    this.transitionDurationMs = -1,
   });
 
   /// Frame with no lyric text. The native side treats it as "nothing to draw".
@@ -69,7 +70,18 @@ class LyricsOverlayFrame {
   final String? albumName;
   final String? coverUrl;
 
+  /// 这一帧的过渡时长覆盖值（毫秒）。
+  ///
+  /// * -1（默认）：不覆盖，沿用 configure 里的静态时长；
+  /// * 0：这一帧硬切（用户拖动进度条跳行时用）；
+  /// * 大于 0：这一帧就用这个时长（每句自适应算出来的值）。
+  ///
+  /// 之所以放在帧上而不是配置里：智能模式要让**每一句**有自己的时长，
+  /// 而 configure 是低频的（只在样式变化时发一次）。
+  final int transitionDurationMs;
+
   LyricsOverlayFrame copyWith({
+    int? transitionDurationMs,
     String? text,
     String? translation,
     String? nextText,
@@ -104,6 +116,8 @@ class LyricsOverlayFrame {
       artistName: artistName ?? this.artistName,
       albumName: albumName ?? this.albumName,
       coverUrl: coverUrl ?? this.coverUrl,
+      transitionDurationMs:
+          transitionDurationMs ?? this.transitionDurationMs,
     );
   }
 
@@ -125,6 +139,7 @@ class LyricsOverlayFrame {
       'artistName': artistName,
       'albumName': albumName,
       'coverUrl': coverUrl,
+      'transitionDurationMs': transitionDurationMs,
     };
   }
 

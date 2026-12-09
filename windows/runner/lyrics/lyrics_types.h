@@ -137,6 +137,11 @@ struct LyricsFrame {
   bool is_playing = false;
   bool has_song = false;
   long long revision = 0;
+
+  /// 这一帧自己的过渡时长（毫秒）。0 = 沿用 style 里的静态值。
+  /// 由 Dart 侧的"每句自适应"算出来（短句更快、长句更慢），
+  /// 见 lib/core/lyrics/lyrics_transition_duration.dart。
+  int transition_duration_ms = -1;
 };
 
 struct FloatingLyricsStyle {
@@ -181,7 +186,10 @@ struct FloatingLyricsStyle {
   bool click_through = false;
   bool always_on_top = true;
   bool hide_in_fullscreen = true;
-  bool reduce_motion = true;
+  // False by default: this bit means "the user asked for a hard cut". Defaulting
+  // it to true turned every payload that omits reduceMotion (the legacy map, an
+  // older Dart build, the first frame before configure) into a silent hard cut.
+  bool reduce_motion = false;
   bool word_highlight = true;
   std::wstring cover_image_path;
 };

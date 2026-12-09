@@ -11,6 +11,8 @@ import '../../models/user.dart';
 import '../../models/playlist.dart';
 import '../../models/audio_quality.dart';
 import '../../models/platform_type.dart';
+import '../../models/music_comment.dart';
+import '../../l10n/l10n.dart';
 import '../base/music_platform.dart';
 import '../../core/diagnostics/diagnostics_service.dart';
 import '../../core/network/api_exception.dart';
@@ -776,6 +778,222 @@ class KugouPlatform extends MusicPlatform {
         format: 'flac',
       ),
     ];
+  }
+
+  // --- Comments ---
+
+  /// 酷狗评论**匿名可读**（实测无 token / 无 kg-* 头也能拉到全量列表），
+  /// 能力位直接为 true。
+  @override
+  bool get supportsComments => true;
+
+  /// 读匿名可读，写不行：POST /index.php?r=commentsv3/add 需要登录 token
+  /// （无登录态实测 err_code=10000 请登录后发送），而且写操作被风控会连带
+  /// 影响登录态。
+  ///
+  /// 本轮只接读，所以这里保持 false —— UI 据此**不渲染**输入区，不会出现
+  /// 「能打字但发不出去」的假入口。等写链路（登录态 + key 签名 + captcha）
+  /// 就绪再改成 isLoggedIn，那时 [postComment] 才有意义。
+  @override
+  bool get supportsCommentPosting => false;
+
+  /// 酷狗服务端的 pagesize 上限（传 100 仍只回 50 条）。
+  static const int _maxCommentPageSize = 50;
+
+  /// hash → mixsongid 的进程内缓存。
+  ///
+  /// 打开评论面板前再发一次 getSongInfo 是纯浪费（搜索结果/榜单本来就带
+  /// album_audio_id），512 条足够覆盖一次会话里来回翻的歌曲。
+  /// TODO(v1.7.x): 换成 lib/features/comments/data/comment_target_cache.dart
+  /// 的 LRU + 单飞，避免三个平台各写一份。
+  final Map<String, String> _commentTargetCache = {};
+
+  static const int _commentTargetCacheLimit = 512;
+
+  /// Song.id（32 位 hash）→ mixsongid（= album_audio_id，纯数字）。
+  ///
+  /// 评论按 mixsongid 索引，hash 或 audio_id 传进去一律 err_code=10002
+  /// （实测 docs/research/2026-11-18-comments-kugou.md §2）。拿不到就返回
+  /// null 交给 [getComments] 报错 —— 拿 hash 硬试只会换来「成功但空列表」，
+  /// 用户看到的是「这首歌没有评论」，而事实是评论功能坏了。
+  @override
+  Future<String?> resolveCommentTarget(String songId) async {
+    final cached = _commentTargetCache[songId];
+    if (cached != null) return cached;
+
+    final res = await _api.getSongInfo(songId);
+    final target = _songInfoString(res, const [
+      'album_audio_id',
+      'mixsongid',
+      'MixSongID',
+    ]);
+    if (target == null) return null;
+
+    if (_commentTargetCache.length >= _commentTargetCacheLimit) {
+      _commentTargetCache.remove(_commentTargetCache.keys.first);
+    }
+    _commentTargetCache[songId] = target;
+    return target;
+  }
+
+  @override
+  Future<CommentPage> getComments(
+    String songId, {
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final target = await resolveCommentTarget(songId);
+    final mixSongId = int.tryParse(target ?? '');
+    if (mixSongId == null) {
+      throw ApiException(
+        message: zhAppLocalizations.netRequestFailed,
+        // details 只进日志/诊断面板，不进 UI：留着中文会让 i18n 预算把
+        // 一条纯技术信息当成待翻译文案。
+        details: 'kugou mixsongid unresolved for hash=$songId',
+        code: ApiErrorCode.notFound,
+        platform: platformName,
+      );
+    }
+
+    // offset→页码必须用**实际下发**的 pageSize 换算：酷狗按页给，不按 offset
+    // 给，混用会让第二页从错的条目开始。调用方按 limit 的整数倍推进 offset。
+    final pageSize = limit.clamp(1, _maxCommentPageSize);
+    final start = offset < 0 ? 0 : offset;
+    final page = start ~/ pageSize + 1;
+    final skip = start % pageSize;
+
+    final res = await _api.songComments(
+      mixSongId,
+      page: page,
+      pageSize: pageSize,
+    );
+    _ensureCommentSuccess(res);
+
+    final rows = ((res['list'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList();
+    final comments = rows
+        .skip(skip)
+        .map(_parseComment)
+        .whereType<MusicComment>()
+        .toList();
+
+    final total = _firstInt(res, const ['count', 'combine_count']) ?? 0;
+    final maxPage = _firstInt(res, const ['maxPage']) ?? 0;
+    final currentPage = _firstInt(res, const ['current_page']) ?? page;
+    // hasMore 只认服务端信号：本页没填满就是最后一页；填满了还要看 maxPage。
+    // 恒定 true 会让用户滚到底永远等不到「没有更多了」。
+    final filledRequest = comments.length >= pageSize - skip;
+    final hasMore = filledRequest && (maxPage <= 0 || currentPage < maxPage);
+
+    return CommentPage(
+      // 酷狗没有独立热评池（列表本身就是热度序），hot 恒为空；这样也不存在
+      // 「翻页把同一批热门重复插进列表」的问题。
+      hot: const [],
+      latest: comments,
+      total: total,
+      hasMore: hasMore,
+    );
+  }
+
+  /// 发评论：**本轮不实现**（见 [supportsCommentPosting]）。
+  ///
+  /// 通道已复原（POST /index.php?r=commentsv3/add + key 签名，见调研文档 §6），
+  /// 缺的是登录态与风控。返回 false 而不是 true：假成功会让 UI 清空输入框并
+  /// 提示已发送，而评论根本没上去。
+  @override
+  Future<bool> postComment(String songId, String content) async {
+    debugPrint(
+      'Kugou postComment: not implemented '
+      '(needs login token + key signature), song=$songId',
+    );
+    return false;
+  }
+
+  /// 评论接口的错误映射。
+  ///
+  /// 酷狗把参数错误也回成 HTTP 200，只看 HTTP 码会把它当成「这首歌没有评论」，
+  /// 所以成功判据是 status==1 且 err_code==0，任何一个不满足都要抛。
+  void _ensureCommentSuccess(Map<String, dynamic> res) {
+    final status = _firstInt(res, const ['status']);
+    final errCode = _firstInt(res, const ['err_code', 'errcode']);
+    if (status == 1 && (errCode == null || errCode == 0)) return;
+
+    final message = _nonEmpty(res['msg']) ?? _nonEmpty(res['message']);
+    final details =
+        'err_code=${errCode ?? '?'} status=${status ?? '?'}'
+        '${message == null ? '' : ' msg=$message'}';
+
+    if (errCode == 10002 || errCode == 60102) {
+      // 10002 = 索引键不是评论用的 mixsongid；60102 = 楼层 childrenid 传错。
+      throw ApiException(
+        message: zhAppLocalizations.netNotFound,
+        details: details,
+        code: ApiErrorCode.notFound,
+        platform: platformName,
+      );
+    }
+    throw ApiException(
+      message: zhAppLocalizations.netRequestFailed,
+      details: details,
+      code: ApiErrorCode.requestFailed,
+      platform: platformName,
+    );
+  }
+
+  /// 一行酷狗评论 → [MusicComment]。
+  ///
+  /// 响应没有 schema，字段名写错就静默空，所以每个取值都带显式回退：老版本
+  /// 字段是 nickname / like_num，当前实测是 user_name / like.count
+  /// （docs/research/2026-11-18-comments-kugou.md §3.2）。
+  MusicComment? _parseComment(Map<String, dynamic> row) {
+    final id = _nonEmpty(row['id']);
+    if (id == null) return null;
+
+    final like = row['like'];
+    final likeCount =
+        _firstInt(row, const ['like_num', 'likenum']) ??
+        (like is Map
+            ? _firstInt(Map<String, dynamic>.from(like), const [
+                    'count',
+                    'likenum',
+                  ]) ??
+                  0
+            : 0);
+
+    return MusicComment(
+      id: id,
+      content: _nonEmpty(row['content']) ?? '',
+      createdAt: _kugouCommentTime(row['addtime'] ?? row['publishtime']),
+      authorName:
+          _nonEmpty(row['nickname']) ?? _nonEmpty(row['user_name']) ?? '',
+      // 头像是 http://imge.kugou.com（Android 9+ 明文会被静默拦），这里只做
+      // {size} 模板替换；升级 https 交给统一图片层，别在数据层改 URL 形状。
+      authorAvatar: _normalizeSizeTemplate(
+        _nonEmpty(row['user_pic']) ?? _nonEmpty(row['userPic']),
+      ),
+      likeCount: likeCount,
+      // haslike 才是「我点过赞」，不能用 likeCount>0 反推。
+      likedByMe: like is Map && like['haslike'] == true,
+      // 列表接口不内嵌 reply_list：引用关系（repliedToText/Author）酷狗只在
+      // 楼层层给，主列表没有对应字段，这里不臆造。
+    );
+  }
+
+  /// 评论时间。
+  ///
+  /// addtime 是北京时间字符串「2025-12-26 19:46:04」（不是时间戳），老字段
+  /// publishtime 可能是秒级 int。解析不出来时退回 epoch，而不是 now()：假时间
+  /// 会让「最新评论」的排序看起来合理，但其实在骗人。
+  DateTime _kugouCommentTime(dynamic value) {
+    if (value is num) {
+      final raw = value.toInt();
+      return DateTime.fromMillisecondsSinceEpoch(
+        raw > 1000000000000 ? raw : raw * 1000,
+      );
+    }
+    return _parseKugouDate(value) ?? DateTime.fromMillisecondsSinceEpoch(0);
   }
 
   // --- Lyrics ---

@@ -24,6 +24,7 @@ import 'package:mconnect/core/theme/ui_style_provider.dart';
 import 'package:mconnect/core/utils/snackbar_helper.dart';
 import 'package:mconnect/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mconnect/features/audio_effects/presentation/providers/audio_effects_provider.dart';
+import 'package:mconnect/features/comments/presentation/providers/comments_settings_provider.dart';
 import 'package:mconnect/features/audio_effects/presentation/providers/sleep_timer_provider.dart';
 import 'package:mconnect/features/floating_lyrics/data/floating_lyrics_service.dart';
 import 'package:mconnect/features/floating_lyrics/presentation/providers/floating_lyrics_provider.dart';
@@ -687,6 +688,9 @@ class SettingsAudioPage extends ConsumerWidget {
     final autoSourceSwitchNotifier = ref.read(
       autoSourceSwitchProvider.notifier,
     );
+    // 评论开关：入口默认开、发评论默认关（见 CommentsSettings 的默认值说明）。
+    final commentsSettings = ref.watch(commentsSettingsProvider);
+    final commentsSettingsNotifier = ref.read(commentsSettingsProvider.notifier);
     final showPlayback = section != SettingsAudioSection.audioEffects;
     final showEffects = section != SettingsAudioSection.playback;
 
@@ -727,6 +731,25 @@ class SettingsAudioPage extends ConsumerWidget {
             onChanged: (value) => audioEffectsNotifier.setFadeDuration(
               Duration(milliseconds: value.round()),
             ),
+          ),
+        if (showPlayback)
+          SwitchListTile(
+            secondary: const Icon(Icons.mode_comment_outlined),
+            title: Text(context.l10n.settingsComments),
+            subtitle: Text(context.l10n.settingsCommentsSubtitle),
+            value: commentsSettings.enabled,
+            onChanged: commentsSettingsNotifier.setEnabled,
+          ),
+        if (showPlayback)
+          SwitchListTile(
+            secondary: const Icon(Icons.edit_note),
+            title: Text(context.l10n.settingsAllowPostingComments),
+            subtitle: Text(context.l10n.settingsAllowPostingCommentsSubtitle),
+            value: commentsSettings.allowPosting,
+            // 评论入口整体关掉时，发评论开关没有意义：置灰而不是让它看起来可用。
+            onChanged: commentsSettings.enabled
+                ? commentsSettingsNotifier.setAllowPosting
+                : null,
           ),
         if (showEffects)
           SwitchListTile(

@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "lyrics_renderer.h"
+#include "lyrics_trace.h"
 
 namespace {
 
@@ -40,10 +41,13 @@ constexpr int kHighlightPaletteSize =
 }  // namespace
 
 FloatingLyricsWindow::FloatingLyricsWindow() {
+  // The pre-configure only covers the window between creation and the first
+  // configure/update, so reduce_motion must stay off: Dart's first frame can
+  // arrive before configure(), and true would hard-cut exactly that frame.
   line_animator_.Configure(lyrics::LineTransition::kFade, 220,
-                           lyrics::Easing::kEaseOut, true);
+                           lyrics::Easing::kEaseOut, false);
   window_animator_.Configure(lyrics::WindowTransition::kFade, 220,
-                             lyrics::Easing::kEaseOut, true);
+                             lyrics::Easing::kEaseOut, false);
 }
 
 FloatingLyricsWindow::~FloatingLyricsWindow() { Destroy(); }
@@ -144,8 +148,24 @@ bool FloatingLyricsWindow::ApplyFrame(const lyrics::LyricsFrame& frame,
                             frame.translation != frame_.translation ||
                             frame.next_text != frame_.next_text;
   if (text_changed) {
+    // 每句自适应：Dart 会给这一帧算一个时长（短句更快、长句更慢，跳行时为 0）。
+    // 0 表示硬切，-1 表示不覆盖。
+    if (frame.transition_duration_ms >= 0) {
+      line_animator_.Configure(style_.line_animation,
+                               frame.transition_duration_ms, style_.easing,
+                               style_.reduce_motion);
+    }
     line_animator_.Start(frame_.text, frame_.translation, now);
     ResetMarquee(now);
+    lyrics::TraceLine(
+        "frame",
+        std::string("active=") + (line_animator_.active() ? "true" : "false") +
+            " resolved=" +
+            lyrics::LineTransitionName(line_animator_.resolved_transition()) +
+            " duration=" + std::to_string(line_animator_.duration_ms()) +
+            " reduceMotion=" +
+            (line_animator_.reduce_motion() ? "true" : "false") +
+            " text=" + lyrics::Utf8FromWide(frame.text));
   }
   frame_ = frame;
   frame_received_at_ = now;
@@ -170,6 +190,13 @@ bool FloatingLyricsWindow::ApplyFrame(const lyrics::LyricsFrame& frame,
 }
 
 bool FloatingLyricsWindow::Configure(const lyrics::FloatingLyricsStyle& style) {
+  lyrics::TraceLine(
+      "configure",
+      std::string("transition=") +
+          lyrics::LineTransitionName(style.line_animation) +
+          " duration=" + std::to_string(style.animation_duration_ms) +
+          " easing=" + lyrics::EasingName(style.easing) +
+          " reduceMotion=" + (style.reduce_motion ? "true" : "false"));
   style_ = style;
   is_locked_ = style.is_locked;
   line_animator_.Configure(style.line_animation, style.animation_duration_ms,
@@ -421,6 +448,13 @@ bool FloatingLyricsWindow::BuildScene(lyrics::RenderScene* scene) {
   scene->transition_active = line_animator_.active();
   if (scene->transition_active) {
     scene->transition = line_animator_.Frame(now);
+    // 观察"动画到底有没有被逐帧画出来"：active 期间每次绘制都记一行。
+    lyrics::TraceLine(
+        "paint",
+        std::string("t=") +
+            std::to_string(line_animator_.Progress(now)) +
+            " new=" + std::to_string(scene->transition.new_alpha) +
+            " old=" + std::to_string(scene->transition.old_alpha));
     scene->previous_text = line_animator_.previous_text();
     scene->previous_translation = line_animator_.previous_translation();
   }
@@ -672,4 +706,3 @@ bool FloatingLyricsWindow::OnWindowMessage(UINT message,
       return false;
   }
 }
-

@@ -1,5 +1,7 @@
 #include "flutter_window.h"
 
+#include "utils.h"
+
 #include <optional>
 
 #include <shellscalingapi.h>
@@ -109,6 +111,31 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == WM_CLOSE && desktop_integration_channel_ &&
       desktop_integration_channel_->HandleCloseRequest()) {
     return 0;
+  }
+
+  // 无障碍桥会让进程直接崩掉（已定位到引擎内部）：任何 UI Automation 客户端
+  // 查询这个窗口时，引擎会构建 AX 树，随后在
+  //   flutter::AccessibilityBridge::CreateRemoveReparentedNodesUpdate()
+  //   → ui::AXNode::id
+  // 里解引用一个失效节点，抛 0xc0000005（读 0x4800000000）。
+  // 崩溃转储已用 llvm-symbolizer 对上引擎 PDB：
+  //   ax_node.h:110 / accessibility_bridge.cc:229
+  // 表现就是"用户一点窗口（系统随后做 UIA 查询）就闪退"。
+  //
+  // 这里对 UIA 的两类根对象请求直接回 0（"本窗口没有客户端对象"），
+  // 让引擎永远不创建 AX 桥，从根上绕开这个引擎缺陷；窗口自身的标准
+  // 无障碍（OBJID_WINDOW）仍然交给 DefWindowProc。
+  //
+  // 想恢复读屏支持（引擎修好之后）：设环境变量 MCONNECT_ENABLE_A11Y=1，
+  // 或者删掉这段守卫。
+  if (message == WM_GETOBJECT && !AccessibilityBridgeAllowed()) {
+    const LONG object_id = static_cast<LONG>(lparam);
+    // -25 是 UIA 的 UiaRootObjectId（uiautomationcoreapi.h 里的常量）。
+    // 不引入那个头文件，直接写字面量，免得为一个整型常量多拉一个 SDK 依赖。
+    constexpr LONG kUiaRootObjectId = -25;
+    if (object_id == OBJID_CLIENT || object_id == kUiaRootObjectId) {
+      return 0;
+    }
   }
 
   // Tray, hotkeys, the single-instance hand-off and SMTC requests are ours to

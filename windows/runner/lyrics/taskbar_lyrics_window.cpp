@@ -236,6 +236,11 @@ bool TaskbarLyricsWindow::ApplyFrame(const lyrics::LyricsFrame& frame,
   const bool text_changed = frame.text != frame_.text ||
                             frame.translation != frame_.translation;
   if (text_changed) {
+    if (frame.transition_duration_ms >= 0) {
+      line_animator_.Configure(style_.line_animation,
+                               frame.transition_duration_ms, style_.easing,
+                               style_.reduce_motion);
+    }
     line_animator_.Start(frame_.text, frame_.translation, now);
     marquee_started_at_ = now;
   }

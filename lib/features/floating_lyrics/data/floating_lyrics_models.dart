@@ -37,6 +37,12 @@ class FloatingLyricsSettings {
 
   final LyricsLineTransition lineAnimation;
   final int animationDurationMs;
+
+  /// 每句自适应：打开后过渡时长由该句自身的时长与字数决定
+  /// （见 core/lyrics/lyrics_transition_duration.dart），
+  /// [animationDurationMs] 退化成兜底值（最后一句 / 句长不可知时用）。
+  final bool smartAnimationDuration;
+
   final LyricsEasing easing;
   final LyricsWindowTransition windowAnimation;
   final LyricsBackgroundMode backgroundMode;
@@ -78,6 +84,7 @@ class FloatingLyricsSettings {
     this.monitorDeviceName = '',
     this.lineAnimation = LyricsLineTransition.fade,
     this.animationDurationMs = 220,
+    this.smartAnimationDuration = true,
     this.easing = LyricsEasing.easeOut,
     this.windowAnimation = LyricsWindowTransition.fade,
     this.backgroundMode = LyricsBackgroundMode.none,
@@ -126,8 +133,12 @@ class FloatingLyricsSettings {
 
   static double? clampPositionYRatio(Object? value) => _readRatio(value);
 
-  static int clampAnimationDurationMs(int value) =>
-      LyricsAnimationCatalog.snapDurationMs(value);
+  /// 0–1000 任意毫秒（0 = 关闭过渡）。
+  ///
+  /// 这里以前走 `snapDurationMs`：任何自定义值都会被吸附回
+  /// {0,120,180,220,300,420}，用户输入 237 会静默变成 220。预设只用于 UI 的
+  /// chip 高亮，不能再参与持久化。
+  static int clampAnimationDurationMs(int value) => value.clamp(0, 1000);
 
   static double clampBackgroundOpacity(double value) =>
       value.clamp(0, 1).toDouble();
@@ -165,6 +176,7 @@ class FloatingLyricsSettings {
     String? monitorDeviceName,
     LyricsLineTransition? lineAnimation,
     int? animationDurationMs,
+    bool? smartAnimationDuration,
     LyricsEasing? easing,
     LyricsWindowTransition? windowAnimation,
     LyricsBackgroundMode? backgroundMode,
@@ -208,6 +220,8 @@ class FloatingLyricsSettings {
       monitorDeviceName: monitorDeviceName ?? this.monitorDeviceName,
       lineAnimation: lineAnimation ?? this.lineAnimation,
       animationDurationMs: animationDurationMs ?? this.animationDurationMs,
+      smartAnimationDuration:
+          smartAnimationDuration ?? this.smartAnimationDuration,
       easing: easing ?? this.easing,
       windowAnimation: windowAnimation ?? this.windowAnimation,
       backgroundMode: backgroundMode ?? this.backgroundMode,
@@ -252,6 +266,7 @@ class FloatingLyricsSettings {
       'monitorDeviceName': monitorDeviceName,
       'lineAnimation': lineAnimation.id,
       'animationDurationMs': animationDurationMs,
+      'smartAnimationDuration': smartAnimationDuration,
       'easing': easing.id,
       'windowAnimation': windowAnimation.id,
       'backgroundMode': backgroundMode.id,
@@ -311,6 +326,8 @@ class FloatingLyricsSettings {
       animationDurationMs: clampAnimationDurationMs(
         (json['animationDurationMs'] as num?)?.toInt() ?? 220,
       ),
+      // 缺键 = 默认开启：老 Hive 记录（没有这个字段）也享自适应。
+      smartAnimationDuration: json['smartAnimationDuration'] as bool? ?? true,
       easing: LyricsEasing.fromId(json['easing']),
       windowAnimation: LyricsWindowTransition.fromId(json['windowAnimation']),
       backgroundMode: LyricsBackgroundMode.fromId(json['backgroundMode']),
@@ -422,6 +439,11 @@ class TaskbarLyricsSettings {
   final LyricsTranslationLayout translationLayout;
   final LyricsLineTransition lineAnimation;
   final int animationDurationMs;
+
+  /// 每句自适应（与悬浮窗同一套规则，见
+  /// core/lyrics/lyrics_transition_duration.dart）。
+  final bool smartAnimationDuration;
+
   final LyricsEasing easing;
   final LyricsWindowTransition windowAnimation;
   final bool clickThrough;
@@ -456,6 +478,7 @@ class TaskbarLyricsSettings {
     this.translationLayout = LyricsTranslationLayout.stacked,
     this.lineAnimation = LyricsLineTransition.slideLeft,
     this.animationDurationMs = 200,
+    this.smartAnimationDuration = true,
     this.easing = LyricsEasing.easeOut,
     this.windowAnimation = LyricsWindowTransition.fade,
     this.clickThrough = true,
@@ -510,6 +533,7 @@ class TaskbarLyricsSettings {
     LyricsTranslationLayout? translationLayout,
     LyricsLineTransition? lineAnimation,
     int? animationDurationMs,
+    bool? smartAnimationDuration,
     LyricsEasing? easing,
     LyricsWindowTransition? windowAnimation,
     bool? clickThrough,
@@ -540,6 +564,8 @@ class TaskbarLyricsSettings {
       translationLayout: translationLayout ?? this.translationLayout,
       lineAnimation: lineAnimation ?? this.lineAnimation,
       animationDurationMs: animationDurationMs ?? this.animationDurationMs,
+      smartAnimationDuration:
+          smartAnimationDuration ?? this.smartAnimationDuration,
       easing: easing ?? this.easing,
       windowAnimation: windowAnimation ?? this.windowAnimation,
       clickThrough: clickThrough ?? this.clickThrough,
@@ -573,6 +599,7 @@ class TaskbarLyricsSettings {
       'translationLayout': translationLayout.id,
       'lineAnimation': lineAnimation.id,
       'animationDurationMs': animationDurationMs,
+      'smartAnimationDuration': smartAnimationDuration,
       'easing': easing.id,
       'windowAnimation': windowAnimation.id,
       'clickThrough': clickThrough,
@@ -626,6 +653,7 @@ class TaskbarLyricsSettings {
       animationDurationMs: clampAnimationDurationMs(
         (json['animationDurationMs'] as num?)?.toInt() ?? 200,
       ),
+      smartAnimationDuration: json['smartAnimationDuration'] as bool? ?? true,
       easing: LyricsEasing.fromId(json['easing']),
       windowAnimation: LyricsWindowTransition.fromId(json['windowAnimation']),
       clickThrough: json['clickThrough'] as bool? ?? true,
@@ -705,9 +733,13 @@ class FloatingLyricsPayload {
   /// overlay has nothing to control.
   final bool hasSong;
 
-  /// Index of [text] in the lyrics document; carried so the desktop windows can
-  /// tell a line change from a seek jump. Not sent on the Android channel.
+  /// Index of [text] in the lyrics document; carried so the overlay can tell a
+  /// line change from a seek jump (Android 用 -1 表示"不知道").
   final int lineIndex;
+
+  /// 这一帧自己的过渡时长（毫秒）：-1 = 用设置里的静态值，0 = 硬切，>0 = 用这个值。
+  /// Android 端在 2026-12 起读它（每句自适应）。
+  final int transitionDurationMs;
 
   final String? nextTranslation;
 
@@ -729,6 +761,7 @@ class FloatingLyricsPayload {
     this.isPlaying = false,
     this.hasSong = false,
     this.lineIndex = -1,
+    this.transitionDurationMs = -1,
     this.nextTranslation,
     this.wordSegments,
     this.songTitle,
@@ -747,6 +780,7 @@ class FloatingLyricsPayload {
     bool? isPlaying,
     bool? hasSong,
     int? lineIndex,
+    int? transitionDurationMs,
     String? nextTranslation,
     List<double>? wordSegments,
     String? songTitle,
@@ -764,6 +798,8 @@ class FloatingLyricsPayload {
       isPlaying: isPlaying ?? this.isPlaying,
       hasSong: hasSong ?? this.hasSong,
       lineIndex: lineIndex ?? this.lineIndex,
+      transitionDurationMs:
+          transitionDurationMs ?? this.transitionDurationMs,
       nextTranslation: nextTranslation ?? this.nextTranslation,
       wordSegments: wordSegments ?? this.wordSegments,
       songTitle: songTitle ?? this.songTitle,
@@ -801,6 +837,14 @@ class FloatingLyricsPayload {
       'highlightRate': highlightRate < 0 ? 0.0 : highlightRate,
       'isPlaying': isPlaying,
       'hasSong': hasSong,
+      // 动画相关（2026-12 起 Kotlin 侧读取）。缺键时 Kotlin 全部有默认值，
+      // 所以老版本 App/新原生、或反过来，都不会崩。
+      'lineAnimation': settings.lineAnimation.id,
+      'easing': settings.easing.id,
+      'animationDurationMs': settings.animationDurationMs,
+      'transitionDurationMs': transitionDurationMs,
+      'reduceMotion': settings.reduceMotion,
+      'lineIndex': lineIndex,
     };
   }
 }

@@ -14,6 +14,8 @@ import '../../../../core/diagnostics/diagnostics_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../models/platform_type.dart';
 import '../../../../models/song.dart';
+import '../../../comments/presentation/widgets/comment_entry_button.dart';
+import '../../../comments/presentation/widgets/comments_sheet.dart';
 import '../../../download/presentation/widgets/download_button.dart';
 import '../../../library/presentation/providers/likes_provider.dart';
 import '../providers/player_provider.dart';
@@ -248,6 +250,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                 },
               ),
             if (song != null) DownloadButton(song: song),
+            // 评论入口（设置里关掉评论、或平台不支持评论时，按钮自己渲染成空）。
+            if (song != null) CommentEntryButton(song: song),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert),
               onSelected: (value) {
@@ -270,6 +274,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     break;
                   case 'add_to_playlist':
                     _showPlaylistPicker(context, song);
+                    break;
+                  case 'comments':
+                    showCommentsSheet(context, song);
                     break;
                   case 'playback_options':
                     PlaybackOptionsSheet.show(context);
@@ -322,6 +329,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.playlist_add),
                     title: Text(context.l10n.playerAddToPlatformPlaylist),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'comments',
+                  child: ListTile(
+                    leading: const Icon(Icons.mode_comment_outlined),
+                    title: Text(context.l10n.commentsTitle),
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                   ),
@@ -719,7 +735,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (ok == true) {
       showSuccessSnackBar(context, context.l10n.playerAddedToPlaylist);
     } else if (ok == false) {
-      showErrorSnackBar(context, context.l10n.playerAddToPlaylistFailed);
+      showErrorSnackBar(
+        context,
+        context.l10n.playerAddToPlaylistFailed,
+        // 加歌单失败多半是网络/会话抖动，重试就是重新打开同一个选择器；
+        // 没有这个按钮时用户只能关掉播放页再进来一遍。
+        action: SnackBarAction(
+          label: context.l10n.commonRetry,
+          onPressed: () {
+            if (!context.mounted) return;
+            unawaited(_showPlaylistPicker(context, song));
+          },
+        ),
+      );
     }
   }
 }

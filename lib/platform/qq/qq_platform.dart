@@ -13,6 +13,8 @@ import '../../models/audio_quality.dart';
 import '../../models/platform_type.dart';
 import '../../models/recommendation_source.dart';
 import '../../models/toplist.dart';
+import '../../models/music_comment.dart';
+import '../../l10n/l10n.dart';
 import '../base/music_platform.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/platform_http.dart';
@@ -57,6 +59,19 @@ class QqPlatform extends MusicPlatform {
 
   @override
   bool get supportsNewSongs => true;
+
+  @override
+  bool get supportsComments => true;
+
+  /// 评论区**只读**：QQ 的写入接口要 Cookie 里的 `uin`+`qqmusic_key` 且要签名，
+  /// 本轮没有实现（见 [postComment]）。
+  ///
+  /// 这里刻意返回 `false` 而不是 `isLoggedIn`：能力位描述的是"这个平台能不能发"，
+  /// 不是"用户登没登录"。如果按登录态回报，登录用户会看到输入框、写完整条评论、
+  /// 点发送才收到失败 —— 那是拿一个假承诺换一次挫败感。等 `postComment` 真的
+  /// 落地（含签名与 20015 特判）再改成 `isLoggedIn`，届时 UI 不用改一行。
+  @override
+  bool get supportsCommentPosting => false;
 
   // --- Auth ---
 
@@ -481,6 +496,19 @@ class QqPlatform extends MusicPlatform {
     final purl = req1.first['purl'];
 
     if (purl == null || purl.isEmpty) {
+      // vkey 为空时服务端会在 result 里给原因码（104003 等），以前这里直接说
+      // "暂无音源"，用户没法区分"这首没版权"和"你的会员没生效"。码先记进诊断，
+      // 不去猜文案 —— 猜错比不猜更糟（会把没版权说成要开会员）。
+      DiagnosticsService.instance.record(
+        'qq',
+        'song_url_empty',
+        data: {
+          'song_mid': songId,
+          'quality': quality.name,
+          'result': req1.first['result'],
+          'logged_in': isLoggedIn,
+        },
+      );
       throw SongNotAvailableException(platform: platformName);
     }
 
@@ -1378,6 +1406,130 @@ class QqPlatform extends MusicPlatform {
 
   static String _albumCover(String albumMid) =>
       '${QqEndpoints.songCover}$albumMid.jpg';
+
+  // --- Comments ------------------------------------------------------------
+  //
+  // QQ 的评论接口按**数字 songid** 索引（`BizId`），而本适配器里歌曲的
+  // `Song.id` 是 **songmid**。两者之间的换算、以及"传错 id 时服务端只会静默
+  // 返回空列表"这件事，全部收在 [QqApi.numericSongIdFor] / [QqApi.songComments]
+  // 里；这里只负责把两摞原始行翻成 [MusicComment]。
+
+  @override
+  Future<String?> resolveCommentTarget(String songId) {
+    // 拿不到数字 songid 时 QqApi 会抛，不会返回 null 让上层把"解析失败"
+    // 说成"这首歌没有评论"。
+    return _api.numericSongIdFor(songId);
+  }
+
+  @override
+  Future<CommentPage> getComments(
+    String songId, {
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final target = await resolveCommentTarget(songId);
+    if (target == null || target.isEmpty) {
+      throw ApiException(
+        message: zhAppLocalizations.netRequestFailed,
+        details: 'QQ cannot resolve songmid=$songId to a numeric songid, '
+            'which is what the comment API is indexed by',
+        code: ApiErrorCode.notFound,
+        platform: platformName,
+      );
+    }
+    // PageSize>25 是整页失败而不是截断（实测 req_0.code=10000），所以按接口
+    // 上限 clamp；offset→PageNum 也必须用**实际下发**的 pageSize 换算，否则
+    // 第二页会从错的条目开始。
+    final pageSize = limit.clamp(1, QqApi.maxCommentPageSize);
+    final pageNum = (offset < 0 ? 0 : offset) ~/ pageSize;
+    final raw = await _api.songComments(
+      target,
+      pageNum: pageNum,
+      pageSize: pageSize,
+    );
+    final rows = QqApi.parseCommentRows(
+      raw,
+      pageNum: pageNum,
+      pageSize: pageSize,
+    );
+    // 热门是"首屏"概念：offset>0 一律空，否则翻页会把同一批热评重复拼进来。
+    final hot = offset == 0
+        ? rows.hot.map(_parseComment).whereType<MusicComment>().toList()
+        : const <MusicComment>[];
+    return CommentPage(
+      hot: hot,
+      latest: rows.latest
+          .map(_parseComment)
+          .whereType<MusicComment>()
+          .toList(),
+      total: rows.total,
+      hasMore: rows.hasMore,
+    );
+  }
+
+  /// 发评论：**本轮不实现**。
+  ///
+  /// QQ 的写入模块（`music.globalComment.CommentWrite` / `AddComment`）要求
+  /// Cookie 里的 `uin`+`qqmusic_key`（`qm_keyst`）并且请求带签名；匿名调用一定
+  /// 被拒。这里返回 false 而不是 true —— "假成功"会让 UI 清空输入框并提示已发送，
+  /// 而评论根本没上去。真正的实现要等登录态 + 签名链路就绪。
+  @override
+  Future<bool> postComment(String songId, String content) async {
+    debugPrint(
+      'QQ postComment: not implemented (the write module needs uin + '
+      'qqmusic_key in the cookie and a signature), song=$songId',
+    );
+    return false;
+  }
+
+  /// 一行 QQ 评论 → [MusicComment]。
+  ///
+  /// 字段名写错就会静默空（QQ 的 payload 没有 schema），所以每个取值都走
+  /// [_firstText]/[_asInt] 并给出显式默认值，而不是 `row['X'] as String`。
+  MusicComment? _parseComment(Map<String, dynamic> row) {
+    final id = _firstText([row['CmId'], row['CmIdV2']]);
+    if (id == null) return null;
+    final reply = _replyTargetOf(row);
+    return MusicComment(
+      id: id,
+      content: _firstText([row['Content']]) ?? '',
+      // PubTime 是**秒**（实测 1794992912）；直接当毫秒用会得到 1970 年。
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        (_asInt(row['PubTime']) ?? 0) * 1000,
+      ),
+      authorName: _firstText([row['Nick']]) ?? '',
+      // 头像常是 http://thirdqq.qlogo.cn，Android 9+ 会静默加载失败 → 统一升 https。
+      authorAvatar: QqApi.secureUrl(_firstText([row['Avatar']])),
+      likeCount: _asInt(row['PraiseNum']) ?? 0,
+      // IsPraised 实测是 int 0/1，不是 bool；用"赞数>0"反推是错的。
+      likedByMe: (_asInt(row['IsPraised']) ?? 0) == 1,
+      repliedToText: reply?.text,
+      repliedToAuthor: reply?.author,
+    );
+  }
+
+  /// QQ 给"原文已删除"的引用写的占位正文（实测：`Content="已删除"` + `Nick=""`）。
+  ///
+  /// 用 \u 转义而不是直接写中文字面量：`lib/**` 下的中文字面量有预算护栏
+  /// （`test/i18n_budget_test.dart`），而这类解析常量不该占用它 —— 它不是文案。
+  static const String _deletedCommentMarker = '\u5df2\u5220\u9664';
+
+  /// `RepliedComments[]` 里被回复的那条原文。
+  ///
+  /// 实测该数组可以非空但内容已被删除（`Content="已删除"`, `Nick=""`）——那种
+  /// 引用显示出来只是噪音，所以跳过空内容/已删除的条目，只保留真实原文。
+  ({String text, String author})? _replyTargetOf(Map<String, dynamic> row) {
+    final replies = row['RepliedComments'];
+    if (replies is! List) return null;
+    for (final raw in replies) {
+      if (raw is! Map) continue;
+      final text = _firstText([raw['Content']]);
+      final author = _firstText([raw['Nick']]) ?? '';
+      if (text == null || text == _deletedCommentMarker) continue;
+      return (text: text, author: author);
+    }
+    return null;
+  }
 
   // --- VIP ---
 

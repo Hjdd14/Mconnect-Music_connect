@@ -62,7 +62,7 @@ Android 仍只使用 floating_lyrics 通道，且忽略桌面专属字段；Andr
 | clickThrough | bool | false | 未锁定时文本区域是否穿透 |
 | alwaysOnTop | bool | true | |
 | hideInFullscreen | bool | true | |
-| reduceMotion | bool | true | |
+| reduceMotion | bool | **false** | 缺省必须播动画；`true` 只在用户在 studio 里显式打开「减少动态效果」时出现（v1.7.0 起，此前默认 true 会让任何漏传该字段的载荷被静默硬切） |
 | strokeColor | int | 0xFF000000 | ARGB |
 | shadowBlur | double | 8 | |
 | wordHighlight | bool | true | |

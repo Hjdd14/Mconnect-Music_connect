@@ -67,6 +67,12 @@ class LyricsRenderer {
   LyricsRenderer();
   ~LyricsRenderer();
 
+ private:
+  // 只在第一次绘制时记一条"当前用的是哪条渲染路径"（d2d / gdiplus）。
+  bool renderer_logged_ = false;
+
+ public:
+
   bool Initialize(HWND hwnd);
   void Shutdown();
 
@@ -76,7 +82,12 @@ class LyricsRenderer {
 
   RendererKind kind() const { return kind_; }
   const std::wstring& fallback_reason() const { return fallback_reason_; }
-  int surface_width() const { return surface_width_; }
+
+  /// 当前实际使用的渲染路径（[perf] 日志里会带上）。
+  const char* kind_name() const {
+    return kind_ == RendererKind::kDirect2D ? "d2d" : "gdiplus";
+  }
+
   int surface_height() const { return surface_height_; }
 
   // Width of one line at the given physical font size, used to decide whether
@@ -101,7 +112,16 @@ class LyricsRenderer {
 
   HWND hwnd_ = nullptr;
   RendererKind kind_ = RendererKind::kDirect2D;
+
+  /// Direct2D 首帧是否已验证画出内容（空白面守卫，只做一次）。
+  bool d2d_verified_ = false;
+
+  /// RenderDirect2D 失败时留下的 HRESULT，写进降级原因。
+  long last_d2d_hr_ = 0;
+
+  /// 为什么没能用 Direct2D（空 = 正在用 D2D）。
   std::wstring fallback_reason_;
+
 
   HDC memory_dc_ = nullptr;
   HBITMAP dib_ = nullptr;

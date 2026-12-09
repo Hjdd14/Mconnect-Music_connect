@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/network/cookie_utils.dart';
 import '../../core/network/platform_http.dart';
 import '../../models/platform_type.dart';
 import 'netease_endpoints.dart';
@@ -11,6 +12,9 @@ import 'netease_endpoints.dart';
 class NeteaseApi {
   final Dio _dio;
   String? _cookie;
+
+  /// 登录前的设备基线 Cookie（不含 MUSIC_U），见 getSongUrl(anonymous:)。
+  String _anonymousCookie = '';
   String? _csrf;
   String? _musicA;
 
@@ -56,6 +60,8 @@ class NeteaseApi {
         '; WEVNSM=1.0.0; resolution=1920x1080'
         '; requestId=${DateTime.now().millisecondsSinceEpoch}_${rng.nextInt(9000) + 1000}';
     _dio.options.headers['cookie'] = _cookie;
+    // 登录态之外的设备基线：getSongUrl(anonymous: true) 这条退路必须不带 MUSIC_U。
+    _anonymousCookie = _cookie!;
   }
 
   String _randomHex(Random rng, int length) {
@@ -72,32 +78,26 @@ class NeteaseApi {
       return;
     }
     // Merge new cookie into existing
-    final existing = _parseCookieMap(_cookie ?? '');
-    existing.addAll(_parseCookieMap(cookie));
-    _cookie = existing.entries.map((e) => '${e.key}=${e.value}').join('; ');
+    _cookie = mergeCookieHeaders(_cookie ?? '', cookie);
     _dio.options.headers['cookie'] = _cookie;
   }
 
-  Map<String, String> _parseCookieMap(String cookieStr) {
-    final map = <String, String>{};
-    for (final part in cookieStr.split(';')) {
-      final trimmed = part.trim();
-      final eqIndex = trimmed.indexOf('=');
-      if (eqIndex > 0) {
-        map[trimmed.substring(0, eqIndex)] = trimmed.substring(eqIndex + 1);
-      }
-    }
-    return map;
-  }
+  /// 解析 Cookie 头。
+  ///
+  /// 委托给 `core/network/cookie_utils.dart`：这里原来是**第二份**实现，
+  /// 而且语义已经和 QQ 那份分叉 —— 它不剔除 `Path`/`Domain`/`Expires` 这类属性段。
+  /// 用户粘贴一段浏览器 Cookie 时，属性段会被当成真正的 cookie 拼回请求头并
+  /// 永久留存，`Expires` 的值里还带逗号和空格，后续任何按 `;` 切分的解析都会被
+  /// 它带偏。（QQ 那边早就踩过并修了；两份实现只留一份。）
+  Map<String, String> _parseCookieMap(String cookieStr) =>
+      parseCookieHeader(cookieStr);
 
   String? get cookie => _cookie;
   String? get csrf => _csrf;
 
   void restoreCookie(String cookie) {
     // Merge stored cookie into current (preserving fresh NMTID/_ntes_nuid/__csrf)
-    final existing = _parseCookieMap(_cookie ?? '');
-    existing.addAll(_parseCookieMap(cookie));
-    _cookie = existing.entries.map((e) => '${e.key}=${e.value}').join('; ');
+    _cookie = mergeCookieHeaders(_cookie ?? '', cookie);
     _dio.options.headers['cookie'] = _cookie;
     _csrf = _extractCookie('__csrf');
   }
@@ -182,14 +182,23 @@ class NeteaseApi {
   }
 
   /// Generic POST request (form-encoded, no encryption)
+  ///
+  /// [query] exists for the endpoints whose parameters **must** be in the query
+  /// string rather than the body (评论读写，见
+  /// [NeteaseEndpoints.songComments]）：服务端在 body 缺
+  /// `Content-Type: application/x-www-form-urlencoded` 时会整体丢弃参数，
+  /// 却仍然返回 HTTP 200，只是数据永远是第一页。post() 虽然显式设了该
+  /// Content-Type，但评论接口没必要赌这一点，直接走已实测生效的 query 形态。
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? params,
+    Map<String, dynamic>? query,
     CancelToken? cancelToken,
   }) async {
     final response = await _dio.post(
       path,
       data: params,
+      queryParameters: query,
       options: Options(contentType: 'application/x-www-form-urlencoded'),
       cancelToken: cancelToken,
     );
@@ -228,16 +237,37 @@ class NeteaseApi {
   Future<Map<String, dynamic>> getSongUrl(
     String songId, {
     String level = 'exhigh',
+    bool anonymous = false,
   }) async {
-    return post(
-      NeteaseEndpoints.songUrl,
-      params: {
-        'ids': jsonEncode([songId]),
-        'level': level,
-        'encodeType': '',
-        'csrf': _csrf ?? '',
-      },
-    );
+    final params = {
+      'ids': jsonEncode([songId]),
+      'level': level,
+      'encodeType': '',
+      'csrf': _csrf ?? '',
+    };
+    if (!anonymous) {
+      return post(NeteaseEndpoints.songUrl, params: params);
+    }
+    // 匿名取流：只换 Cookie，其余请求形状完全一致。
+    //
+    // 为什么需要它：登录态**失效**（MUSIC_U 过期/被顶号）时，服务端对
+    // fee>=1 的曲目会返回"付费试听"（freeTrialInfo 非空或 url 为 null），
+    // 而**完全不带登录态**时同一首歌反而给得到 128k–320k 的可用地址。
+    // 于是"我有会员却放不了"的现场，退一步匿名反而能放。只在这条失败链上
+    // 用一次，正常登录态永远走上面那条。
+    return _dio
+        .post(
+          NeteaseEndpoints.songUrl,
+          data: params,
+          options: Options(
+            contentType: 'application/x-www-form-urlencoded',
+            headers: {'cookie': _anonymousCookie},
+          ),
+        )
+        .then((response) {
+          _captureMusicA(response);
+          return _parseResponse(response.data);
+        });
   }
 
   /// Get lyrics (GET, no encryption).
@@ -509,6 +539,66 @@ class NeteaseApi {
   }) {
     return get(
       '${NeteaseEndpoints.albumDetailPrefix}$albumId',
+      cancelToken: cancelToken,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 评论（歌曲线程）
+  // ---------------------------------------------------------------------------
+
+  /// 服务端的两个静默上限，实测值（见 [NeteaseEndpoints.songComments]）。
+  ///
+  /// 超过只会被"温柔地"回退（limit→20、offset→空数组），没有任何错误信号，
+  /// 所以在客户端先钳住：宁可少要，也不要拿到一个看不出异常的"第一页"。
+  static const int maxCommentLimit = 100;
+  static const int maxCommentOffset = 1000;
+
+  /// 一页歌曲评论（`GET /api/v1/resource/comments/R_SO_4_{songId}`）。
+  ///
+  /// 参数走 **query**（[NeteaseEndpoints.songComments] 里有实测对照）：匿名
+  /// 可读，不需要登录、不需要加密，也不需要 `MUSIC_U`。`offset`/`limit` 在
+  /// 这里钳到服务端真实生效的区间，调用方不必知道那两个静默限制。
+  Future<Map<String, dynamic>> songComments(
+    String songId, {
+    int offset = 0,
+    int limit = 20,
+    CancelToken? cancelToken,
+  }) {
+    return get(
+      '${NeteaseEndpoints.songComments}$songId',
+      query: {
+        // rid 与路径同值；实测路径优先，rid 不一致时返回的仍是路径那首，
+        // 所以两个都传同值只是贴合服务端预期。
+        'rid': 'R_SO_4_$songId',
+        'offset': offset.clamp(0, maxCommentOffset),
+        'limit': limit.clamp(1, maxCommentLimit),
+        // 实测 total 无论 true/false 都会返回，保留只为贴合服务端预期。
+        'total': 'true',
+        // 读接口不校验 csrf（乱填也 200），带上是为了与写接口同一套请求形态。
+        'csrf_token': _csrf ?? '',
+      },
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// 发一条歌曲评论 / 回复（参数在 query）。
+  ///
+  /// 需要登录态：匿名恒返回 `{"code":301}`，且响应体里没有可读文案。调用方
+  /// （[NeteasePlatform.postComment]）在 `isLoggedIn` 为 false 时不会发这次
+  /// 请求 —— 明知会 301 的往返没有意义。
+  Future<Map<String, dynamic>> addSongComment(
+    String songId,
+    String content, {
+    CancelToken? cancelToken,
+  }) {
+    return post(
+      NeteaseEndpoints.addSongComment,
+      query: {
+        'threadId': 'R_SO_4_$songId',
+        'content': content,
+        'csrf_token': _csrf ?? '',
+      },
       cancelToken: cancelToken,
     );
   }

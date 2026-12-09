@@ -847,6 +847,9 @@ class _FakePlaybackApi extends NeteaseApi {
   Future<Map<String, dynamic>> getSongUrl(
     String songId, {
     String level = 'exhigh',
+    // 登录态只给试听时，平台层会用匿名再要一次；这里两种请求返回同一份，
+    // 保证 "试听片段" 那条用例仍然走到 NoVipMembership。
+    bool anonymous = false,
   }) async {
     switch (mode) {
       case 'trial':

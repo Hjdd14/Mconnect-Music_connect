@@ -63,6 +63,7 @@ class AndroidFloatingLyricsSink extends LyricsOverlaySink {
       isPlaying: frame.isPlaying,
       hasSong: frame.hasSong,
       lineIndex: frame.lineIndex,
+      transitionDurationMs: frame.transitionDurationMs,
       nextTranslation: frame.nextTranslation,
       wordSegments: frame.wordSegments,
       songTitle: frame.songTitle,
@@ -86,6 +87,13 @@ class AndroidFloatingLyricsSink extends LyricsOverlaySink {
       height: config.height,
       isLocked: config.isLocked,
       positionY: config.positionY,
+      // 动画四件套：旧实现只搬了样式，动画设置在这里被整段丢掉，
+      // 于是「设置里选了淡入/左滑」在 Android 上永远等不到对应字段。
+      lineAnimation: config.lineAnimation,
+      animationDurationMs: config.animationDurationMs,
+      easing: config.easing,
+      windowAnimation: config.windowAnimation,
+      reduceMotion: config.reduceMotion,
     );
   }
 }

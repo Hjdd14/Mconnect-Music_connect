@@ -58,6 +58,16 @@ class QqEndpoints {
   static const String oauthRedirectUri =
       'https://y.qq.com/portal/wx_redirect.html?login_type=1';
 
+  /// songmid → numeric songid: `data[0].id`.
+  ///
+  /// 1.5 KB, anonymous, verified live 2026-11-18 (`001fsNdn1zuZnA` → `8136`).
+  /// It exists here because the comment API is indexed by the **numeric**
+  /// songid, while everything else in this adapter (playback, lyrics, covers)
+  /// is indexed by songmid. See [moduleCommentRead] for why passing a songmid
+  /// to the comment endpoint is not an option.
+  static const String songDetail =
+      'https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg';
+
   /// Cover URL templates (QQ serves covers by `mid`).
   static const String songCover =
       'https://y.qq.com/music/photo_new/T002R300x300M000';
@@ -101,6 +111,26 @@ class QqEndpoints {
   static const String methodGetNewSongInfo = 'get_new_song_info';
 
   static const String moduleSearch = 'music.search.SearchCgiService';
+
+  // --- Comments ------------------------------------------------------------
+
+  /// 评论读取模块。`param.BizType=1` (歌曲) + `param.BizId=<数字 songid 字符串>`。
+  ///
+  /// 实测（2026-11-18，匿名）：BizId 传 songmid 不会报错，只回
+  /// `req_0.code=10000` + `TotalCmNum=0` + 两个空列表 —— 静默失败。所以调用方
+  /// 必须先经 [songDetail] 把 songmid 换成数字 songid。
+  static const String moduleCommentRead = 'music.globalComment.CommentRead';
+
+  /// 最新评论列表。`req_0.data.CommentList.Comments`，`ListType=3`，可翻页。
+  ///
+  /// 热门不必再发一次：同一个请求带 `WithHot: 1` 就会在
+  /// `CommentList2.Comments`（`ListType=1`）里给一份首屏热评。
+  static const String methodGetNewCommentList = 'GetNewCommentList';
+
+  /// 单独的热评池方法。**当前未使用**：实测 `GetNewCommentList`+`WithHot:1`
+  /// 已经同时给出热评（[methodGetNewCommentList] 的注释），多打一次请求只是
+  /// 多一份延迟。常量留着是为了下次服务端改动时不必重新调研方法名。
+  static const String methodGetHotCommentList = 'GetHotCommentList';
   static const String methodDesktopSearch = 'DoSearchForQQMusicDesktop';
   static const String methodMobileSearch = 'DoSearchForQQMusicMobile';
 }

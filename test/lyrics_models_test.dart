@@ -106,7 +106,8 @@ void main() {
       expect(settings.positionY, 0);
       expect(settings.positionX, 1);
       expect(settings.positionYRatio, 0);
-      expect(settings.animationDurationMs, 420);
+      // 2026-12 起时长不再吸附到预设档位，只做 0–1000 夹紧。
+      expect(settings.animationDurationMs, 999);
       expect(settings.backgroundOpacity, 0);
       expect(settings.cornerRadius, 48);
       expect(settings.fontWeight, 100);
@@ -289,7 +290,8 @@ void main() {
         'animationDurationMs': 200,
       });
       expect(settings.animationDurationMs, 200);
-      expect(FloatingLyricsSettings.clampAnimationDurationMs(200), isNot(200));
+      // 现在两端的 clamp 都是纯区间夹紧，200 会原样保留（预设只用于 UI chip）。
+      expect(FloatingLyricsSettings.clampAnimationDurationMs(200), 200);
     });
 
     test('JSON round-trips without losing a field', () {
@@ -381,9 +383,15 @@ void main() {
         'highlightRate',
         'isPlaying',
         'hasSong',
+        // 2026-12：Android 悬浮窗开始做行切换动画，这 6 个键随帧下发。
+        'lineAnimation',
+        'easing',
+        'animationDurationMs',
+        'transitionDurationMs',
+        'reduceMotion',
+        'lineIndex',
       });
       // Desktop-only fields never reach the Kotlin parser.
-      expect(json.containsKey('lineIndex'), isFalse);
       expect(json.containsKey('songTitle'), isFalse);
       expect(json.containsKey('coverUrl'), isFalse);
       expect(json.containsKey('wordSegments'), isFalse);

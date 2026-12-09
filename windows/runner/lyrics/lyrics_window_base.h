@@ -111,6 +111,9 @@ class LyricsWindowBase {
   void BeginDrag(int x, int y);
   void UpdateHover(int x, int y);
 
+  /// 每 5 秒把这一窗的帧时统计写成一行 [perf]（trace 关闭时不落盘）。
+  void FlushPerf(long long now_ms);
+
   LyricsRenderer renderer_;
   EventListener listener_;
   std::string hovered_action_;
@@ -127,6 +130,13 @@ class LyricsWindowBase {
   bool tracking_mouse_ = false;
   POINT drag_cursor_ = {};
   RECT drag_rect_ = {};
+
+  // 帧时统计（[perf] 日志的来源）。
+  int perf_frames_ = 0;
+  int perf_slow_frames_ = 0;
+  double perf_sum_ms_ = 0.0;
+  double perf_max_ms_ = 0.0;
+  long long perf_window_started_at_ = 0;
 
   static constexpr UINT_PTR kFrameTimerId = 1;
   static constexpr UINT kFrameIntervalMs = 16;

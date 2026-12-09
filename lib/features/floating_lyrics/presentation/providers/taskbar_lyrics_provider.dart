@@ -114,6 +114,9 @@ class TaskbarLyricsNotifier extends StateNotifier<TaskbarLyricsSettings> {
     ),
   );
 
+  Future<void> setSmartAnimationDuration(bool value) =>
+      apply((s) => s.copyWith(smartAnimationDuration: value));
+
   Future<void> setEasing(LyricsEasing value) =>
       apply((s) => s.copyWith(easing: value));
 

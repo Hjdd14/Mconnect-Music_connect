@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
@@ -18,6 +19,14 @@ class ListeningStatsPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('听歌统计'),
         actions: [
+          // 年度回顾（v1.7.0）：数据全部来自本页已有的听歌统计，只是换一种
+          // "可分享"的呈现形态。放在统计页而不是主导航，是因为它的入口心智
+          // 属于"回看"，而不是"每天要用的功能"。
+          IconButton(
+            tooltip: '年度回顾',
+            icon: const Icon(Icons.auto_awesome_outlined),
+            onPressed: () => context.push('/yearly-review'),
+          ),
           IconButton(
             tooltip: '清空统计',
             icon: const Icon(Icons.delete_outline),

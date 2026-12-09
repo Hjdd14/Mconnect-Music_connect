@@ -101,11 +101,6 @@ class _StartupErrorApp extends StatelessWidget {
 }
 
 Future<void> _bootstrap() async {
-  // Flutter Windows' bundled BoringSSL root store can lag the OS. Add a current
-  // CA bundle before any platform/Dio request; this is trust-store completion,
-  // not certificate bypass.
-  await installBundledCaBundle();
-
   // Apply the documented image cache budget. Until now nothing read this
   // constant, so the app ran on the framework default (100 MB) while the source
   // claimed 200 MB - a "tunable" that changed nothing.
@@ -114,14 +109,28 @@ Future<void> _bootstrap() async {
 
   final diagnostics = DiagnosticsService.instance;
 
-  // These three jobs are independent, so they run concurrently instead of
-  // paying their latencies one after another before the first frame. The only
-  // ordering that matters is Hive.initFlutter() before openBox('settings'),
-  // which is why they are wrapped together.
-  // Hive first: on Windows, starting the diagnostics file writer before the
-  // first Hive box made every subsequent directory/file future hang during
-  // desktop bring-up. The box is a prerequisite for settings anyway.
-  await _openSettingsBox();
+  // Two *pairs* of independent jobs, each pair running concurrently instead of
+  // paying both latencies before the first frame.
+  //
+  // Pair 1 — trust store + settings box. Nothing carries over between them:
+  // installBundledCaBundle only touches rootBundle and a SecurityContext, while
+  // _openSettingsBox only touches Hive. They used to be two serial awaits purely
+  // because of the order they were written in.
+  //
+  // The ordering that *does* matter is preserved: Hive.initFlutter() before
+  // openBox('settings') (inside _openSettingsBox), and the settings box before
+  // the diagnostics file writer below. On Windows, starting diagnostics before
+  // the first Hive box made every subsequent directory/file future hang during
+  // desktop bring-up, so pair 2 still waits for pair 1.
+  await Future.wait<void>([
+    // Flutter Windows' bundled BoringSSL root store can lag the OS. Add a
+    // current CA bundle before any platform/Dio request; this is trust-store
+    // completion, not certificate bypass.
+    installBundledCaBundle(),
+    _openSettingsBox(),
+  ]);
+
+  // Pair 2 — shader pre-warm + diagnostics (independent of each other).
   await Future.wait<void>([
     // The desktop shell never uses liquid glass, and the package's shader
     // pre-warm can block startup on Windows. Skip it there; on mobile keep the
@@ -192,10 +201,6 @@ Future<void> _bootstrap() async {
   // a hard no-op elsewhere (test/widget_bridge_test.dart pins that with a plugin-call
   // counter). Every failure here is swallowed and reported: the widget is a
   // nice-to-have and must never be able to break startup.
-  await WidgetBridge.initialize(
-    onError: (message, error, stack) =>
-        diagnostics.recordError(message, error, stack),
-  );
   _zoneErrorHandler = onZoneError;
   _appStarted = true;
   runApp(
@@ -204,6 +209,17 @@ Future<void> _bootstrap() async {
       // playback state and accept play/pause/next taps. See WidgetBridgeObserver.
       observers: [WidgetBridgeObserver()],
       child: const MconnectApp(),
+    ),
+  );
+
+  // Last, and deliberately not awaited: the home-screen widget bridge needs a
+  // platform-channel round trip and only pushes playback state — the first frame
+  // does not wait for either. Every failure inside it is already swallowed and
+  // reported (see the WidgetBridge class doc), so nothing here can break startup.
+  unawaited(
+    WidgetBridge.initialize(
+      onError: (message, error, stack) =>
+          diagnostics.recordError(message, error, stack),
     ),
   );
 }

@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/network/api_exception.dart';
 import '../../core/network/platform_http.dart';
+import '../../l10n/l10n.dart';
 import '../../models/audio_quality.dart';
 import '../../models/platform_type.dart';
 import 'qq_endpoints.dart';
@@ -1438,4 +1440,230 @@ class QqApi {
       },
     });
   }
+
+  // --- Comments (评论区) ----------------------------------------------------
+  //
+  // 实测 2026-11-18（匿名、不带 Cookie，POST u.y.qq.com/cgi-bin/musicu.fcg）：
+  //
+  //   ① `BizId` 必须是**数字 songid 的字符串**（"8136"）。传 songmid 不报错：
+  //      外层 code 恒为 0、`req_0.code=10000`、`TotalCmNum=0`、两个列表全空。
+  //      这就是"静默失败"—— 解析层看不出错，UI 会说"这首歌没有评论"。
+  //   ② 成败只看 `req_0.code`（0 = 成功）。外层 `code` 永远是 0，拿它判断等于没判断。
+  //   ③ `PageSize > 25` → `req_0.code=10000`（整页失败，不是截断），必须客户端 clamp。
+  //   ④ 最新：`req_0.data.CommentList.Comments`（ListType=3），PageNum 递增有效
+  //      （实测 PageNum 0/1/2/3 返回不同列表）。
+  //      热门：`req_0.data.CommentList2.Comments`（ListType=1），**只有 PageNum=0
+  //      有内容**，PageNum≥1 返回空数组 —— 所以热门不支持分页。
+  //   ⑤ `CommentList.HasMore` 恒为 1、`NextOffset` 恒为 0、`MaxShowPageNum` 也不是
+  //      硬上限（实测 PageNum=21 仍返回 25 条）。能用的"还有更多"信号只有一个：
+  //      这一页是否装满。
+
+  /// QQ 评论单页硬上限。传更大的值服务端直接整页失败（见上面 ③）。
+  static const int maxCommentPageSize = 25;
+
+  static const int _songIdCacheLimit = 256;
+
+  /// songmid → 数字 songid 的进程内缓存。
+  ///
+  /// 一首歌的评论目标在整个会话里不会变，而每次翻页都要用它；缓存省掉的是
+  /// 每首歌一次 1.5 KB 往返。容量 256 是"不需要失效策略"的量级：超了按插入
+  /// 顺序丢最旧的，命中率只取决于用户实际翻了多少首歌。
+  final Map<String, String> _numericSongIdCache = <String, String>{};
+
+  /// songmid → 数字 songid（评论接口的 `BizId`）。
+  ///
+  /// 走 `fcg_play_single_song.fcg`（1.5 KB，匿名可用），取 `data[0].id`。
+  /// 拿不到时**抛**而不是返回 null：返回 null 会让上层把"解析不到目标"说成
+  /// "这首歌没有评论"，正是这条链路最难查的那种假成功。
+  Future<String?> numericSongIdFor(String songMid) async {
+    final mid = songMid.trim();
+    if (mid.isEmpty) return null;
+    final cached = _numericSongIdCache[mid];
+    if (cached != null) return cached;
+
+    final res = await _dio.get(
+      QqEndpoints.songDetail,
+      queryParameters: {'songmid': mid, 'format': 'json'},
+      options: Options(
+        responseType: ResponseType.json,
+        headers: {'Referer': 'https://y.qq.com/'},
+      ),
+    );
+    final map = responseMapOf(res.data);
+    final code = _asInt(map['code']);
+    if (code != 0) {
+      throw ApiException(
+        message: zhAppLocalizations.netRequestFailedWithCode(code ?? -1),
+        details: 'fcg_play_single_song code=$code (songmid=$mid)',
+        code: ApiErrorCode.serverError,
+        platform: PlatformType.qq.displayName,
+      );
+    }
+    final rows = map['data'];
+    final first = rows is List && rows.isNotEmpty ? rows.first : null;
+    final numeric = first is Map ? _asInt(first['id']) : null;
+    if (numeric == null || numeric <= 0) {
+      throw ApiException(
+        message: zhAppLocalizations.netRequestFailed,
+        details: 'fcg_play_single_song has no data[0].id (songmid=$mid): '
+            'without the numeric songid the comment API cannot be addressed',
+        code: ApiErrorCode.notFound,
+        platform: PlatformType.qq.displayName,
+      );
+    }
+    if (_numericSongIdCache.length >= _songIdCacheLimit) {
+      _numericSongIdCache.remove(_numericSongIdCache.keys.first);
+    }
+    _numericSongIdCache[mid] = numeric.toString();
+    return numeric.toString();
+  }
+
+  /// 拉一页歌曲评论的**原始响应**（字段仍是 QQ 自己的 `CmId`/`Nick`/`PubTime`）。
+  ///
+  /// [numericSongId] 必须是纯数字 songid：[numericSongIdFor] 给的就是这个值。
+  /// 解析交给 [parseCommentRows]，这样"请求参数对不对"和"字段名对不对"可以
+  /// 各自被测试钉住。
+  Future<Map<String, dynamic>> songComments(
+    String numericSongId, {
+    int pageNum = 0,
+    int pageSize = maxCommentPageSize,
+  }) async {
+    final bizId = numericSongId.trim();
+    // 非纯数字在这里就拦下。放过去的话服务端只会回 req_0.code=10000 + 空列表，
+    // 调用方就会把它当成"没有评论"，而真实原因是 id 类型传错。
+    if (bizId.isEmpty || !RegExp(r'^\d+$').hasMatch(bizId)) {
+      throw ApiException(
+        message: zhAppLocalizations.netRequestFailed,
+        details: 'BizId must be the numeric songid, got "$bizId": QQ answers '
+            'req_0.code=10000 + TotalCmNum=0 for a songmid (silent failure)',
+        code: ApiErrorCode.serverError,
+        platform: PlatformType.qq.displayName,
+      );
+    }
+    final size = pageSize.clamp(1, maxCommentPageSize);
+    final page = pageNum < 0 ? 0 : pageNum;
+    final response = await musicu({
+      'comm': {'ct': '19', 'cv': '1845', 'uin': '0'},
+      'req_0': {
+        'module': QqEndpoints.moduleCommentRead,
+        'method': QqEndpoints.methodGetNewCommentList,
+        'param': {
+          'BizType': 1,
+          'BizId': bizId,
+          'PageNum': page,
+          'PageSize': size,
+          'WithHot': 1,
+        },
+      },
+    });
+    _throwIfCommentModuleFailed(response);
+    return response;
+  }
+
+  /// 把一个 `musicu` 评论响应拆成"最新"和"热门"两摞原始行。
+  ///
+  /// 纯函数，不碰网络 —— 这样静默失败、双列表分离、翻页去重都能被单测直接钉住。
+  static QqCommentRows parseCommentRows(
+    Map<String, dynamic> response, {
+    required int pageNum,
+    required int pageSize,
+  }) {
+    _throwIfCommentModuleFailed(response);
+    final data = moduleOf(response, 'req_0')['data'];
+    final dataMap = data is Map
+        ? Map<String, dynamic>.from(data)
+        : const <String, dynamic>{};
+    final latestBlock = _asMap(dataMap['CommentList']);
+    final hotBlock = _asMap(dataMap['CommentList2']);
+    final latest = _rowsOf(latestBlock['Comments']);
+    // 热门只有首屏有。服务端目前在 PageNum≥1 直接给空数组，这里再显式清一次：
+    // 万一哪天改成重复下发，热门也不会被拼进第二页造成重复。
+    final hot = pageNum == 0
+        ? _rowsOf(hotBlock['Comments'])
+        : const <Map<String, dynamic>>[];
+    final total =
+        _asInt(dataMap['TotalCmNum']) ?? _asInt(latestBlock['Total']) ?? 0;
+    return QqCommentRows(
+      latest: latest,
+      hot: hot,
+      total: total,
+      // HasMore/NextOffset/MaxShowPageNum 都不可信（见本节顶部 ⑤），
+      // 唯一能用的判据是"这一页是否装满"。
+      hasMore: latest.length >= pageSize,
+    );
+  }
+
+  /// `req_0.code != 0` 一律翻译成 [ApiException]。
+  ///
+  /// 这是整条链路的唯一成功判据：外层 `code` 恒为 0，所以只看它永远不会发现
+  /// `req_0.code=10000`（BizId 类型错 / PageSize 超限）这种失败。
+  static void _throwIfCommentModuleFailed(Map<String, dynamic> response) {
+    final module = moduleOf(response, 'req_0');
+    final code = _asInt(module['code']);
+    if (code != null && code == 0) return;
+    final data = _asMap(module['data']);
+    throw ApiException(
+      message: zhAppLocalizations.netRequestFailed,
+      details: 'musicu req_0.code=$code '
+          'SubCode=${data['SubCode']} Msg=${data['Msg']} '
+          '(comment API: BizId must be the numeric songid, '
+          'PageSize must be <= $maxCommentPageSize)',
+      code: ApiErrorCode.serverError,
+      platform: PlatformType.qq.displayName,
+    );
+  }
+
+  /// QQ 的头像/封面常年是 `http://thirdqq.qlogo.cn/…`。
+  ///
+  /// Android 9+ 默认 `cleartext=false`，这种 URL 会静默变成一张白图（不报错、
+  /// 不打日志），所以解析时统一升到 https。
+  static String? secureUrl(String? url) {
+    final text = url?.trim();
+    if (text == null || text.isEmpty || text == 'null') return null;
+    if (text.startsWith('http://')) return 'https://${text.substring(7)}';
+    return text;
+  }
+
+  static List<Map<String, dynamic>> _rowsOf(dynamic value) {
+    if (value is! List) return const <Map<String, dynamic>>[];
+    return value.whereType<Map>().map(Map<String, dynamic>.from).toList();
+  }
+
+  static Map<String, dynamic> _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return const <String, dynamic>{};
+  }
+
+  static int? _asInt(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value.toString());
+  }
+}
+
+/// 一页 QQ 评论，**仍是 QQ 自己的字段名**（`CmId`/`Nick`/`PubTime`…）。
+///
+/// 单独一个值类型而不是直接把 Map 往上抛，是为了让"最新/热门/总数/还有没有"
+/// 这四个结论在编译期就必须被写全，而不是调用方再猜一次 key。
+class QqCommentRows {
+  /// `CommentList.Comments`（ListType=3），可翻页。
+  final List<Map<String, dynamic>> latest;
+
+  /// `CommentList2.Comments`（ListType=1），只有首屏非空。
+  final List<Map<String, dynamic>> hot;
+
+  /// `data.TotalCmNum`，评论总数（用于"共 N 条"角标，不是翻页依据）。
+  final int total;
+
+  /// 是否还有下一页；由"这一页是否装满"推出，见 [QqApi.parseCommentRows]。
+  final bool hasMore;
+
+  const QqCommentRows({
+    required this.latest,
+    required this.hot,
+    required this.total,
+    required this.hasMore,
+  });
 }

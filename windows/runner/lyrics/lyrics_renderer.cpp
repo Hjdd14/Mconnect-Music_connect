@@ -1,5 +1,7 @@
 #include "lyrics_renderer.h"
 
+#include "lyrics_trace.h"
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -144,6 +146,19 @@ struct LineBoxes {
 
 }  // namespace
 
+// 一行文本的 GDI+ 缓存：字形轮廓只在这一行的文本/字体/排版变化时重建。
+// 以前每帧 AddString + GetBounds + Path.Transform，CJK 轮廓一次就是几百个曲线，
+// 这是悬浮窗"刷新率低"的主因。
+//
+// 刻意用值成员 + Reset()：GraphicsPath 一旦被 unique_ptr 跨帧持有，任何"替换旧
+// 指针"的路径都可能变成野指针解引用（实测在预览时崩溃过）。
+struct GdiTextCache {
+  std::wstring key;
+  Gdiplus::GraphicsPath path;
+  Gdiplus::RectF bounds{};
+  bool ready = false;
+};
+
 struct LyricsRenderer::Backend {
   struct FormatEntry {
     std::wstring key;
@@ -154,6 +169,17 @@ struct LyricsRenderer::Backend {
   ComPtr<ID2D1DCRenderTarget> target;
   ComPtr<IDWriteFactory> write_factory;
   std::vector<FormatEntry> formats;
+
+  // GDI+ 按行缓存：[0]=当前行 [1]=译文 [2]=下一句 [3]=过渡中的旧行。
+  GdiTextCache gdi_cache[4];
+
+  // DirectWrite 布局缓存：CreateTextLayout 每次都要重新整形，逐帧重建等于把
+  // GDI+ 的老问题原样搬到 D2D。
+  struct LayoutEntry {
+    std::wstring key;
+    ComPtr<IDWriteTextLayout> layout;
+  };
+  std::vector<LayoutEntry> layouts;
 };
 
 namespace {
@@ -301,16 +327,41 @@ void DrawTextLineD2D(LyricsRenderer::Backend* backend,
   // DirectWrite never ellipsizes it; the axis aligned clip below keeps it
   // inside the window.
   const double box_width = line.scroll ? 120000.0 : rect_width;
-  ComPtr<IDWriteTextLayout> layout;
-  if (FAILED(backend->write_factory->CreateTextLayout(
-          line.text.c_str(), static_cast<UINT32>(line.text.size()), format,
-          static_cast<FLOAT>(box_width), static_cast<FLOAT>(rect_height),
-          layout.Put()))) {
+  wchar_t layout_key[720] = {};
+  swprintf_s(layout_key, L"%.120s|%.48s|%.2f|%d|%d|%.2f|%d|%.1f|%.1f",
+             line.text.c_str(), line.family.c_str(), line.font_size, line.weight,
+             static_cast<int>(line.align), line.letter_spacing,
+             line.scroll ? 1 : 0, box_width, rect_height);
+  IDWriteTextLayout* active_layout = nullptr;
+  for (auto& entry : backend->layouts) {
+    if (entry.key == layout_key) {
+      active_layout = entry.layout.Get();
+      break;
+    }
+  }
+  if (active_layout == nullptr) {
+    ComPtr<IDWriteTextLayout> created;
+    if (FAILED(backend->write_factory->CreateTextLayout(
+            line.text.c_str(), static_cast<UINT32>(line.text.size()), format,
+            static_cast<FLOAT>(box_width), static_cast<FLOAT>(rect_height),
+            created.Put()))) {
+      return;
+    }
+    if (backend->layouts.size() >= 8) {
+      backend->layouts.erase(backend->layouts.begin());
+    }
+    LyricsRenderer::Backend::LayoutEntry entry;
+    entry.key = layout_key;
+    entry.layout = std::move(created);
+    backend->layouts.push_back(std::move(entry));
+    active_layout = backend->layouts.back().layout.Get();
+  }
+  if (active_layout == nullptr) {
     return;
   }
   if (line.letter_spacing != 0.0) {
     IDWriteTextLayout1* layout1 = nullptr;
-    if (SUCCEEDED(layout->QueryInterface(__uuidof(IDWriteTextLayout1),
+    if (SUCCEEDED(active_layout->QueryInterface(__uuidof(IDWriteTextLayout1),
                                          reinterpret_cast<void**>(&layout1))) &&
         layout1 != nullptr) {
       const DWRITE_TEXT_RANGE range = {0,
@@ -323,7 +374,7 @@ void DrawTextLineD2D(LyricsRenderer::Backend* backend,
   }
 
   DWRITE_TEXT_METRICS metrics = {};
-  if (FAILED(layout->GetMetrics(&metrics))) {
+  if (FAILED(active_layout->GetMetrics(&metrics))) {
     return;
   }
   const double origin_x =
@@ -341,7 +392,7 @@ void DrawTextLineD2D(LyricsRenderer::Backend* backend,
     ArgbColor shadow = {static_cast<unsigned char>(
                             Clamp01(line.shadow_opacity) * 255.0),
                         0, 0, 0};
-    DrawLayoutWithColor(target, layout.Get(), origin_x,
+    DrawLayoutWithColor(target, active_layout, origin_x,
                         origin_y + line.shadow_offset, shadow, line.alpha);
   }
 
@@ -352,7 +403,7 @@ void DrawTextLineD2D(LyricsRenderer::Backend* backend,
         if (dx == 0 && dy == 0) {
           continue;
         }
-        DrawLayoutWithColor(target, layout.Get(),
+        DrawLayoutWithColor(target, active_layout,
                             origin_x + static_cast<double>(dx) * step,
                             origin_y + static_cast<double>(dy) * step,
                             line.stroke, line.alpha);
@@ -363,25 +414,31 @@ void DrawTextLineD2D(LyricsRenderer::Backend* backend,
   if (line.glow) {
     ArgbColor glow = line.highlight;
     for (int offset = -3; offset <= 3; offset += 6) {
-      DrawLayoutWithColor(target, layout.Get(), origin_x,
+      DrawLayoutWithColor(target, active_layout, origin_x,
                           origin_y + static_cast<double>(offset), glow,
                           line.alpha * 0.25);
     }
   }
 
-  DrawLayoutWithColor(target, layout.Get(), origin_x, origin_y, line.color,
+  DrawLayoutWithColor(target, active_layout, origin_x, origin_y, line.color,
                       line.alpha);
 
   if (line.sweep && line.highlight_progress > 0.0) {
     const double offset = HighlightOffsetX(
-        layout.Get(), line.text, line.highlight_progress, line.segments);
+        active_layout, line.text, line.highlight_progress, line.segments);
     if (offset > 0.5) {
       RECT clip = line.rect;
-      clip.right = clip.left + static_cast<LONG>(offset);
+      // origin_x 已经含了跑马灯偏移；裁切必须跟着字形走，否则滚动时染色会
+      // 落在文字右边（或整行被盖住）。
+      const double right = origin_x + offset;
+      clip.right = static_cast<LONG>(right);
+      if (clip.right > line.rect.right) {
+        clip.right = line.rect.right;
+      }
       if (clip.right > clip.left) {
         target->PushAxisAlignedClip(ToRectF(clip),
                                     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        DrawLayoutWithColor(target, layout.Get(), origin_x, origin_y,
+        DrawLayoutWithColor(target, active_layout, origin_x, origin_y,
                             line.highlight, line.alpha);
         target->PopAxisAlignedClip();
       }
@@ -816,8 +873,59 @@ void DrawBackgroundGdiPlus(Gdiplus::Graphics& graphics,
   }
 }
 
-void DrawTextLineGdiPlus(Gdiplus::Graphics& graphics, const TextLine& line) {
-  
+bool BuildGdiTextCache(const TextLine& line, GdiTextCache* cache) {
+  if (cache == nullptr) {
+    return false;
+  }
+  wchar_t key[640] = {};
+  swprintf_s(key, L"%.120s|%.48s|%.2f|%d|%d|%.2f", line.text.c_str(),
+             line.family.c_str(), line.font_size, line.weight,
+             static_cast<int>(line.align), line.letter_spacing);
+  if (cache->ready && cache->key == key) {
+    return true;
+  }
+
+  Gdiplus::FontFamily requested(line.family.empty() ? L"Microsoft YaHei UI"
+                                                    : line.family.c_str());
+  const Gdiplus::FontFamily* generic = Gdiplus::FontFamily::GenericSansSerif();
+  const Gdiplus::FontFamily* family =
+      requested.IsAvailable() ? &requested : generic;
+  const INT style = line.weight >= 600 ? Gdiplus::FontStyleBold
+                                       : Gdiplus::FontStyleRegular;
+  Gdiplus::Font font(family, static_cast<Gdiplus::REAL>(line.font_size), style,
+                     Gdiplus::UnitPixel);
+  if (font.GetLastStatus() != Gdiplus::Ok) {
+    cache->ready = false;
+    cache->key.clear();
+    return false;
+  }
+  Gdiplus::StringFormat format;
+  format.SetAlignment(ToGdiAlignment(line.align));
+  format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+
+  cache->path.Reset();
+  const Gdiplus::Status added =
+      cache->path.AddString(line.text.c_str(),
+                            static_cast<INT>(line.text.size()), family, style,
+                            static_cast<Gdiplus::REAL>(line.font_size),
+                            Gdiplus::PointF(0.0f, 0.0f), &format);
+  if (added != Gdiplus::Ok) {
+    // 这条日志只在"真的画不出字"时出现：最常见的原因是 GDI+ 还没 Startup
+    // 就构造了 GraphicsPath（对象永久无效），或字体族不可用。
+    lyrics::TraceLine("gdi", std::string("AddString status=") +
+                                 std::to_string(static_cast<int>(added)));
+    cache->ready = false;
+    cache->key.clear();
+    return false;
+  }
+  cache->path.GetBounds(&cache->bounds);
+  cache->key = key;
+  cache->ready = true;
+  return true;
+}
+
+void DrawTextLineGdiPlus(Gdiplus::Graphics& graphics, const TextLine& line,
+                         GdiTextCache* cache) {
   if (line.text.empty() || line.alpha <= 0.001) {
     return;
   }
@@ -826,108 +934,148 @@ void DrawTextLineGdiPlus(Gdiplus::Graphics& graphics, const TextLine& line) {
   if (width < 1.0 || height < 1.0) {
     return;
   }
-  Gdiplus::FontFamily requested(line.family.empty() ? L"Microsoft YaHei UI"
-                                                    : line.family.c_str());
-  const Gdiplus::FontFamily* generic =
-      Gdiplus::FontFamily::GenericSansSerif();
-  const Gdiplus::FontFamily* family =
-      requested.IsAvailable() ? &requested : generic;
-  const INT style = line.weight >= 600 ? Gdiplus::FontStyleBold
-                                       : Gdiplus::FontStyleRegular;
-  Gdiplus::Font font(family, static_cast<Gdiplus::REAL>(line.font_size), style,
-                     Gdiplus::UnitPixel);
-  if (font.GetLastStatus() != Gdiplus::Ok) {
+  if (!BuildGdiTextCache(line, cache)) {
     return;
   }
-  Gdiplus::StringFormat format;
-  format.SetAlignment(ToGdiAlignment(line.align));
-  format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+  const Gdiplus::RectF& bounds = cache->bounds;
+
+  // 偏移每帧按当前 rect 现算：任务栏会重排/滚动，缓存 rect 会让字画到旧位置，
+  // 表现就是"白字消失、只剩染色"。
+  const double layout_x = static_cast<double>(line.rect.left);
+  const double layout_y = static_cast<double>(line.rect.top);
+  double glyph_left = layout_x;
+  switch (line.align) {
+    case HorizontalAlign::kLeft:
+      glyph_left = layout_x;
+      break;
+    case HorizontalAlign::kRight:
+      glyph_left = layout_x + width - static_cast<double>(bounds.Width);
+      break;
+    case HorizontalAlign::kCenter:
+      glyph_left = layout_x + (width - static_cast<double>(bounds.Width)) * 0.5;
+      break;
+  }
+  const double marquee = line.scroll ? line.marquee_offset : 0.0;
+  const Gdiplus::REAL offset_x = static_cast<Gdiplus::REAL>(
+      glyph_left - static_cast<double>(bounds.X) - marquee);
+  const Gdiplus::REAL offset_y = static_cast<Gdiplus::REAL>(
+      layout_y + (height - static_cast<double>(bounds.Height)) * 0.5 -
+      static_cast<double>(bounds.Y));
+
   const Gdiplus::RectF layout(
-      static_cast<Gdiplus::REAL>(line.rect.left),
-      static_cast<Gdiplus::REAL>(line.rect.top),
+      static_cast<Gdiplus::REAL>(layout_x), static_cast<Gdiplus::REAL>(layout_y),
       static_cast<Gdiplus::REAL>(width), static_cast<Gdiplus::REAL>(height));
-
-  Gdiplus::GraphicsPath path;
-  if (path.AddString(line.text.c_str(), static_cast<INT>(line.text.size()),
-                     family, style,
-                     static_cast<Gdiplus::REAL>(line.font_size),
-                     Gdiplus::PointF(0.0f, 0.0f),
-                     &format) != Gdiplus::Ok) {
-    return;
-  }
-  Gdiplus::RectF bounds;
-  path.GetBounds(&bounds);
-  Gdiplus::Matrix matrix;
-  const Gdiplus::REAL offset_x =
-      layout.X + (layout.Width - bounds.Width) * 0.5f - bounds.X -
-      static_cast<Gdiplus::REAL>(line.scroll ? line.marquee_offset : 0.0);
-  const Gdiplus::REAL offset_y =
-      layout.Y + (layout.Height - bounds.Height) * 0.5f - bounds.Y;
-  matrix.Translate(offset_x, offset_y);
-  path.Transform(&matrix);
-
   graphics.SetClip(layout);
+
+  const double clamped = Clamp01(line.highlight_progress);
+  const bool sweeping = line.sweep && clamped > 0.0;
+  if (sweeping) {
+    // 染色条跟着字形走：progress=1 时右边界正好等于字形右边界。
+    const double sweep_left = glyph_left - marquee;
+    const double sweep_width = static_cast<double>(bounds.Width) * clamped;
+    Gdiplus::RectF sweep(static_cast<Gdiplus::REAL>(sweep_left), layout.Y,
+                         static_cast<Gdiplus::REAL>(sweep_width), layout.Height);
+    Gdiplus::RectF intersected;
+    if (Gdiplus::RectF::Intersect(intersected, sweep, layout)) {
+      graphics.SetClip(intersected, Gdiplus::CombineModeIntersect);
+    } else {
+      graphics.SetClip(Gdiplus::RectF(0.0f, 0.0f, 0.0f, 0.0f),
+                       Gdiplus::CombineModeIntersect);
+    }
+  }
+
+  const int saved = graphics.Save();
+  graphics.TranslateTransform(offset_x, offset_y, Gdiplus::MatrixOrderAppend);
   if (line.stroke_width >= 0.5) {
     Gdiplus::Pen pen(ToGdiColor(line.stroke, line.alpha),
                      static_cast<Gdiplus::REAL>(line.stroke_width) * 2.0f);
     pen.SetLineJoin(Gdiplus::LineJoinRound);
-    graphics.DrawPath(&pen, &path);
+    graphics.DrawPath(&pen, &cache->path);
   }
   Gdiplus::SolidBrush brush(ToGdiColor(line.color, line.alpha));
-  graphics.FillPath(&brush, &path);
-  if (line.sweep && line.highlight_progress > 0.0) {
-    const Gdiplus::REAL prefix = static_cast<Gdiplus::REAL>(
-        bounds.Width * Clamp01(line.highlight_progress));
-    graphics.SetClip(Gdiplus::RectF(layout.X, layout.Y, prefix, layout.Height));
+  graphics.FillPath(&brush, &cache->path);
+  if (sweeping) {
     Gdiplus::SolidBrush highlight(ToGdiColor(line.highlight, line.alpha));
-    graphics.FillPath(&highlight, &path);
+    graphics.FillPath(&highlight, &cache->path);
   }
+  graphics.Restore(saved);
   graphics.ResetClip();
 }
-
 void DrawContentBlockGdiPlus(Gdiplus::Graphics& graphics,
                              const RenderScene& scene,
                              const std::wstring& text,
                              const std::wstring& translation,
                              const std::wstring& next_text,
                              double alpha,
-                             double dy) {
-  
+                             double dx,
+                             double dy,
+                             double scale_x,
+                             double scale_y,
+                             double clip_fraction,
+                             bool clip_from_left,
+                             GdiTextCache* caches) {
+  const int saved_state = graphics.Save();
+  const double width = static_cast<double>(scene.width);
+  const double height = static_cast<double>(scene.height);
+
+  // GDI+ 是 Direct2D 不可用时的兜底路径。这里以前只处理 alpha，把位移/缩放/擦除
+  // 全丢了 —— 于是滑入、推挤、翻转、缩放、擦除在兜底路径上退化成瞬间换行。
+  if (width > 0 && height > 0) {
+    Gdiplus::Matrix transform;
+    transform.Translate(static_cast<Gdiplus::REAL>(width * 0.5),
+                        static_cast<Gdiplus::REAL>(height * 0.5));
+    transform.Scale(static_cast<Gdiplus::REAL>(std::max(0.02, scale_x)),
+                    static_cast<Gdiplus::REAL>(std::max(0.02, scale_y)),
+                    Gdiplus::MatrixOrderAppend);
+    transform.Translate(static_cast<Gdiplus::REAL>(-width * 0.5),
+                        static_cast<Gdiplus::REAL>(-height * 0.5),
+                        Gdiplus::MatrixOrderAppend);
+    transform.Translate(static_cast<Gdiplus::REAL>(dx * width),
+                        static_cast<Gdiplus::REAL>(dy * height),
+                        Gdiplus::MatrixOrderAppend);
+    graphics.SetTransform(&transform);
+
+    if (clip_fraction < 0.999) {
+      const double clamped = Clamp01(clip_fraction);
+      const double clip_width = width * clamped;
+      const double clip_x = clip_from_left ? 0.0 : (width - clip_width);
+      graphics.SetClip(Gdiplus::RectF(static_cast<Gdiplus::REAL>(clip_x), 0.0f,
+                                      static_cast<Gdiplus::REAL>(clip_width),
+                                      static_cast<Gdiplus::REAL>(height)));
+    }
+  }
+
   const LineBoxes boxes = ComputeLineBoxes(scene, translation, next_text);
-  const auto shift = [dy](const RECT& rect) {
-    RECT moved = rect;
-    moved.top += static_cast<LONG>(dy);
-    moved.bottom += static_cast<LONG>(dy);
-    return moved;
-  };
-  TextLine line = MakeLine(scene, text, shift(boxes.main), boxes.main_size,
+  TextLine line = MakeLine(scene, text, boxes.main, boxes.main_size,
                            scene.style.text_color, alpha);
   line.scroll = scene.marquee_offset > 0.0;
   line.marquee_offset = scene.marquee_offset;
   line.sweep = scene.style.word_highlight;
-  DrawTextLineGdiPlus(graphics, line);
+  DrawTextLineGdiPlus(graphics, line, caches == nullptr ? nullptr : &caches[0]);
 
   if (WantsTranslation(scene.style, translation, scene.compact)) {
     ArgbColor color = scene.style.text_color;
     color.a = static_cast<unsigned char>(color.a * 0.86);
     TextLine translated =
-        MakeLine(scene, translation, shift(boxes.translation),
-                 boxes.translation_size, color, alpha);
+        MakeLine(scene, translation, boxes.translation, boxes.translation_size,
+                 color, alpha);
     translated.stroke_width = 0.0;
     translated.shadow_opacity = 0.0;
-    DrawTextLineGdiPlus(graphics, translated);
+    DrawTextLineGdiPlus(graphics, translated,
+                        caches == nullptr ? nullptr : &caches[1]);
   }
   if (WantsNext(scene.style, next_text)) {
     ArgbColor color = scene.style.text_color;
     color.a = static_cast<unsigned char>(color.a * 0.60);
-    TextLine upcoming = MakeLine(scene, next_text, shift(boxes.next),
-                                 boxes.next_size, color, alpha);
+    TextLine upcoming = MakeLine(scene, next_text, boxes.next, boxes.next_size,
+                                 color, alpha);
     upcoming.stroke_width = 0.0;
     upcoming.shadow_opacity = 0.0;
-    DrawTextLineGdiPlus(graphics, upcoming);
+    DrawTextLineGdiPlus(graphics, upcoming,
+                        caches == nullptr ? nullptr : &caches[2]);
   }
+  graphics.Restore(saved_state);
 }
-
 void DrawControlsGdiPlus(Gdiplus::Graphics& graphics,
                          const RenderScene& scene,
                          double alpha) {
@@ -1033,14 +1181,55 @@ LyricsRenderer::LyricsRenderer() = default;
 
 LyricsRenderer::~LyricsRenderer() { Shutdown(); }
 
+namespace {
+
+bool LyricsD2DEnabled() {
+  char buffer[8] = {};
+  const DWORD length =
+      GetEnvironmentVariableA("MCONNECT_LYRICS_D2D", buffer, sizeof(buffer));
+  if (length == 0) {
+    // 默认开启：Direct2D 的文字走 DirectWrite 字形缓存，比 GDI+ 每帧重建 CJK
+    // 轮廓快一个量级。设 MCONNECT_LYRICS_D2D=0 可立即回退。
+    return true;
+  }
+  return buffer[0] != '0';
+}
+
+std::wstring HexHresult(HRESULT hr) {
+  wchar_t text[16] = {};
+  swprintf_s(text, L"0x%08X", static_cast<unsigned int>(hr));
+  return text;
+}
+
+}  // namespace
+
 bool LyricsRenderer::Initialize(HWND hwnd) {
   hwnd_ = hwnd;
-  backend_ = std::make_unique<Backend>();
-  // GDI+ is the stable renderer for the layered overlay on this Windows /
-  // Flutter combination. The Direct2D backend remains in this file for a future
-  // fix, but preview and playback both use the GDI+ path today.
   kind_ = RendererKind::kGdiPlus;
+  // 必须先启动 GDI+，再构造 Backend：Backend 里按行缓存持有
+  // Gdiplus::GraphicsPath 值对象，而 GDI+ 对象在 GdiplusStartup 之前构造出来
+  // 就是永久无效状态（Reset()/AddString 全部失败）—— 表现为背景正常、文字全无。
   InitializeGdiPlus();
+  backend_ = std::make_unique<Backend>();
+  if (!LyricsD2DEnabled()) {
+    fallback_reason_ = L"disabled by MCONNECT_LYRICS_D2D=0";
+    return true;
+  }
+  HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                                 backend_->factory.Put());
+  if (FAILED(hr)) {
+    fallback_reason_ = L"D2D1CreateFactory " + HexHresult(hr);
+    return true;
+  }
+  hr = DWriteCreateFactory(
+      DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+      reinterpret_cast<IUnknown**>(backend_->write_factory.Put()));
+  if (FAILED(hr)) {
+    backend_->factory.Reset();
+    fallback_reason_ = L"DWriteCreateFactory " + HexHresult(hr);
+    return true;
+  }
+  kind_ = RendererKind::kDirect2D;
   return true;
 }
 
@@ -1154,6 +1343,15 @@ bool LyricsRenderer::CreateDirect2DTarget() {
 }
 
 bool LyricsRenderer::Render(const RenderScene& scene) {
+  if (!renderer_logged_) {
+    renderer_logged_ = true;
+    std::string kind = kind_name();
+    if (!fallback_reason_.empty()) {
+      kind += " reason=";
+      kind += Utf8FromWide(fallback_reason_);
+    }
+    lyrics::TraceLine("renderer", kind);
+  }
   const bool surface_ok = EnsureSurface(scene.width, scene.height);
   if (!surface_ok) {
     return false;
@@ -1172,13 +1370,33 @@ bool LyricsRenderer::Render(const RenderScene& scene) {
       // Permanent demotion: a render target that cannot draw into this surface
       // will not recover, and a blank overlay is the one outcome that looks
       // like the app is broken.
-      fallback_reason_ = L"Direct2D draw failed";
+      fallback_reason_ = L"RenderDirect2D " + HexHresult(last_d2d_hr_);
       kind_ = RendererKind::kGdiPlus;
       if (backend_) {
         backend_->target.Reset();
       }
       InitializeGdiPlus();
       ZeroMemory(bits_, bytes);
+    } else if (!d2d_verified_ && !scene.frame.text.empty()) {
+      // 空白面守卫：这条 D2D 路径此前从未在生产跑过，第一帧必须证明它真的
+      // 画出了东西，否则用户看到的是透明浮窗。
+      d2d_verified_ = true;
+      bool any_ink = false;
+      for (size_t i = 3; i < bytes; i += 4) {
+        if (static_cast<const unsigned char*>(bits_)[i] != 0) {
+          any_ink = true;
+          break;
+        }
+      }
+      if (!any_ink) {
+        fallback_reason_ = L"blank surface";
+        kind_ = RendererKind::kGdiPlus;
+        if (backend_) {
+          backend_->target.Reset();
+        }
+        InitializeGdiPlus();
+        drawn = RenderGdiPlus(scene);
+      }
     }
   }
   if (!drawn) {
@@ -1197,7 +1415,9 @@ bool LyricsRenderer::RenderDirect2D(const RenderScene& scene) {
   }
   ID2D1DCRenderTarget* target = backend_->target.Get();
   RECT bind_rect = {0, 0, surface_width_, surface_height_};
-  if (FAILED(target->BindDC(memory_dc_, &bind_rect))) {
+  const HRESULT bind = target->BindDC(memory_dc_, &bind_rect);
+  if (FAILED(bind)) {
+    last_d2d_hr_ = bind;
     return false;
   }
   target->BeginDraw();
@@ -1245,6 +1465,9 @@ bool LyricsRenderer::RenderDirect2D(const RenderScene& scene) {
   target->SetTransform(D2D1::Matrix3x2F::Identity());
 
   const HRESULT result = target->EndDraw();
+  if (FAILED(result)) {
+    last_d2d_hr_ = result;
+  }
   if (result == D2DERR_RECREATE_TARGET) {
     backend_->target.Reset();
     return false;
@@ -1278,29 +1501,27 @@ bool LyricsRenderer::RenderGdiPlus(const RenderScene& scene) {
   // every glyph is clipped outside the layered surface, leaving only the
   // unshifted lock/close controls visible. Keep the text anchored; the window
   // animation still runs through alpha/scale.
-  const double vertical_shift = 0.0;
-  const double horizontal_shift = 0.0;
-  if (horizontal_shift != 0.0) {
-    Gdiplus::Matrix shift;
-    shift.Translate(static_cast<Gdiplus::REAL>(horizontal_shift), 0.0f);
-    graphics.SetTransform(&shift);
-  }
   DrawBackgroundGdiPlus(graphics, scene, alpha);
-  if (scene.transition_active && scene.transition.has_old &&
-      !scene.previous_text.empty()) {
+  const lyrics::LineTransitionFrame& transition = scene.transition;
+  const bool animating = scene.transition_active;
+  if (animating && transition.has_old && !scene.previous_text.empty()) {
     DrawContentBlockGdiPlus(graphics, scene, scene.previous_text,
                             scene.previous_translation, std::wstring(),
-                            scene.transition.old_alpha, vertical_shift);
+                            transition.old_alpha, transition.old_dx,
+                            transition.old_dy, transition.old_scale_x,
+                            transition.old_scale_y, 1.0, true,
+                            &backend_->gdi_cache[3]);
   }
-  
-  DrawContentBlockGdiPlus(graphics, scene, scene.frame.text,
-                          scene.frame.translation, scene.frame.next_text,
-                          scene.transition_active ? scene.transition.new_alpha
-                                                  : 1.0,
-                          vertical_shift);
-  if (horizontal_shift != 0.0) {
-    graphics.ResetTransform();
-  }
+
+  DrawContentBlockGdiPlus(
+      graphics, scene, scene.frame.text, scene.frame.translation,
+      scene.frame.next_text, animating ? transition.new_alpha : 1.0,
+      animating ? transition.new_dx : 0.0,
+      animating ? transition.new_dy : 0.0,
+      animating ? transition.new_scale_x : 1.0,
+      animating ? transition.new_scale_y : 1.0,
+      animating ? transition.new_clip : 1.0, transition.clip_from_left,
+      backend_->gdi_cache);
   DrawControlsGdiPlus(graphics, scene, alpha);
   return graphics.GetLastStatus() == Gdiplus::Ok;
 }

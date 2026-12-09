@@ -1615,6 +1615,294 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'播放期间阻止系统进入睡眠，暂停后恢复'**
   String get desktopPreventSleepSubtitle;
+
+  /// No description provided for @commentsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'评论'**
+  String get commentsTitle;
+
+  /// No description provided for @commentsHot.
+  ///
+  /// In zh, this message translates to:
+  /// **'热门'**
+  String get commentsHot;
+
+  /// No description provided for @commentsLatest.
+  ///
+  /// In zh, this message translates to:
+  /// **'最新'**
+  String get commentsLatest;
+
+  /// No description provided for @commentsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有评论'**
+  String get commentsEmpty;
+
+  /// No description provided for @commentsNoHot.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有热门评论'**
+  String get commentsNoHot;
+
+  /// No description provided for @commentsLoadMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载更多'**
+  String get commentsLoadMore;
+
+  /// No description provided for @commentsNoMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有更多了'**
+  String get commentsNoMore;
+
+  /// No description provided for @commentsRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试'**
+  String get commentsRetry;
+
+  /// No description provided for @commentsSend.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送'**
+  String get commentsSend;
+
+  /// No description provided for @commentsLoginToPost.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录后可评论'**
+  String get commentsLoginToPost;
+
+  /// No description provided for @commentsSendSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'评论已发送'**
+  String get commentsSendSuccess;
+
+  /// No description provided for @commentsSendFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'评论发送失败'**
+  String get commentsSendFailed;
+
+  /// No description provided for @commentsNeedLogin.
+  ///
+  /// In zh, this message translates to:
+  /// **'未登录'**
+  String get commentsNeedLogin;
+
+  /// No description provided for @commentsTooFrequent.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作太频繁，请稍后再试'**
+  String get commentsTooFrequent;
+
+  /// No description provided for @commentsCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 条评论'**
+  String commentsCount(int count);
+
+  /// No description provided for @commentsReadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂时读不到评论'**
+  String get commentsReadFailed;
+
+  /// No description provided for @settingsComments.
+  ///
+  /// In zh, this message translates to:
+  /// **'评论'**
+  String get settingsComments;
+
+  /// No description provided for @settingsCommentsSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'在播放页显示评论入口；关闭后不发起任何评论请求'**
+  String get settingsCommentsSubtitle;
+
+  /// No description provided for @settingsAllowPostingComments.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许发表评论'**
+  String get settingsAllowPostingComments;
+
+  /// No description provided for @settingsAllowPostingCommentsSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭后只能查看评论，不显示输入框'**
+  String get settingsAllowPostingCommentsSubtitle;
+
+  /// No description provided for @queuePlaySimilar.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续播放相似歌曲'**
+  String get queuePlaySimilar;
+
+  /// No description provided for @queuePlaySimilarAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入 {count} 首相似歌曲'**
+  String queuePlaySimilarAdded(int count);
+
+  /// No description provided for @queuePlaySimilarEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有找到可以加入的相似歌曲'**
+  String get queuePlaySimilarEmpty;
+
+  /// No description provided for @discoverySceneCommute.
+  ///
+  /// In zh, this message translates to:
+  /// **'通勤'**
+  String get discoverySceneCommute;
+
+  /// No description provided for @discoverySceneLateNight.
+  ///
+  /// In zh, this message translates to:
+  /// **'深夜'**
+  String get discoverySceneLateNight;
+
+  /// No description provided for @discoverySceneFocus.
+  ///
+  /// In zh, this message translates to:
+  /// **'专注'**
+  String get discoverySceneFocus;
+
+  /// No description provided for @discoverySceneWorkout.
+  ///
+  /// In zh, this message translates to:
+  /// **'运动'**
+  String get discoverySceneWorkout;
+
+  /// No description provided for @discoverySceneRainy.
+  ///
+  /// In zh, this message translates to:
+  /// **'雨天'**
+  String get discoverySceneRainy;
+
+  /// No description provided for @discoverySceneShower.
+  ///
+  /// In zh, this message translates to:
+  /// **'洗澡'**
+  String get discoverySceneShower;
+
+  /// No description provided for @discoverySceneSlacking.
+  ///
+  /// In zh, this message translates to:
+  /// **'摸鱼'**
+  String get discoverySceneSlacking;
+
+  /// No description provided for @discoverySceneBedtime.
+  ///
+  /// In zh, this message translates to:
+  /// **'睡前'**
+  String get discoverySceneBedtime;
+
+  /// No description provided for @discoverySceneSignedOutTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'先登录一个音乐平台'**
+  String get discoverySceneSignedOutTitle;
+
+  /// No description provided for @discoverySceneSignedOutMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'场景歌单是在已登录平台上用关键词搜索拼出来的，登录后才会出现内容。'**
+  String get discoverySceneSignedOutMessage;
+
+  /// No description provided for @discoverySceneEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个场景暂时没有歌曲'**
+  String get discoverySceneEmptyTitle;
+
+  /// No description provided for @discoverySceneEmptyMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'关键词没有搜到结果，换个场景试试。'**
+  String get discoverySceneEmptyMessage;
+
+  /// No description provided for @discoverySceneLoadFailedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'场景歌单加载失败'**
+  String get discoverySceneLoadFailedTitle;
+
+  /// No description provided for @discoverySceneLoadFailedMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'已登录的平台都没能返回结果，检查网络后重试。'**
+  String get discoverySceneLoadFailedMessage;
+
+  /// No description provided for @discoveryScenePlayAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放全部'**
+  String get discoveryScenePlayAll;
+
+  /// No description provided for @discoverySceneRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get discoverySceneRefresh;
+
+  /// No description provided for @discoverySceneSongCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 首'**
+  String discoverySceneSongCount(int count);
+
+  /// No description provided for @lyricsStudioDurationCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义'**
+  String get lyricsStudioDurationCustom;
+
+  /// No description provided for @lyricsStudioDurationCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'0–1000 毫秒，0 表示关闭过渡'**
+  String get lyricsStudioDurationCustomHint;
+
+  /// No description provided for @lyricsStudioDurationInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入 0 到 1000 之间的数字'**
+  String get lyricsStudioDurationInvalid;
+
+  /// No description provided for @lyricsStudioSmartDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'智能时长（按每句长度自动）'**
+  String get lyricsStudioSmartDuration;
+
+  /// No description provided for @lyricsStudioSmartDurationSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'每句单独计算：120–600 毫秒，且不超过该句时长的 35%，保证看得清又不挡歌词'**
+  String get lyricsStudioSmartDurationSubtitle;
+
+  /// No description provided for @lyricsStudioDurationTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'动画时长'**
+  String get lyricsStudioDurationTitle;
+
+  /// No description provided for @lyricsStudioDurationOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get lyricsStudioDurationOff;
+
+  /// No description provided for @lyricsStudioDurationMs.
+  ///
+  /// In zh, this message translates to:
+  /// **'{value} 毫秒'**
+  String lyricsStudioDurationMs(int value);
 }
 
 class _AppLocalizationsDelegate

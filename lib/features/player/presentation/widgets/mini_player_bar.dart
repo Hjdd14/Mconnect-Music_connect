@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -8,17 +7,20 @@ import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/diagnostics/diagnostics_service.dart';
+import '../../../../core/router/player_route.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/miuix_bottom_layout.dart';
 import '../../../../models/song.dart';
 import '../providers/player_provider.dart';
 
+// `playerRoutePath` 现在统一由 core/router/player_route.dart 定义（桌面端三处入口
+// 也要用同一个字面量）。re-export 保证既有的
+// `import '.../mini_player_bar.dart'` 仍能拿到它。
+export '../../../../core/router/player_route.dart' show playerRoutePath;
+
 /// Identifies the capsule's perimeter progress painter in tests.
 const Key capsuleProgressRingKey = Key('mini-player-capsule-progress-ring');
-
-/// The full-screen player route.
-const String playerRoutePath = '/player';
 
 class MiniPlayerBar extends ConsumerStatefulWidget {
   /// Renders the player as a floating glass capsule instead of the full-width
@@ -65,11 +67,9 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
       'open_player_from_mini',
       data: {'from': from, 'song_id': song.id, 'platform': song.platform.name},
     );
-    unawaited(
-      context.push(
-        Uri(path: playerRoutePath, queryParameters: {'from': from}).toString(),
-      ),
-    );
+    // 路径判断与 push 都收敛到 helper：桌面端三处入口用同一个实现，
+    // 少一份"只在这里判断 /player"的重复逻辑。
+    pushPlayerOnce(context);
 
     // Release once the frame that applies the push is done: by then the player
     // page covers this capsule, so a further tap cannot reach it anyway, and if

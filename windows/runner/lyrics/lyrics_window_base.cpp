@@ -1,5 +1,7 @@
 #include "lyrics_window_base.h"
 
+#include "lyrics_trace.h"
+
 #include <shellscalingapi.h>
 #include <windowsx.h>
 
@@ -280,7 +282,49 @@ void LyricsWindowBase::RenderNow() {
   scene.width = width_;
   scene.height = height_;
   scene.dpi_scale = dpi_scale_;
+  const long long started_at = lyrics::NowMilliseconds();
   renderer_.Render(scene);
+  // 帧时统计：只有 trace 开关打开时才会真正落盘，否则只是几个整数累加。
+  const long long elapsed = lyrics::NowMilliseconds() - started_at;
+  perf_frames_ += 1;
+  perf_sum_ms_ += static_cast<double>(elapsed);
+  if (elapsed > 34) {
+    perf_slow_frames_ += 1;
+  }
+  if (static_cast<double>(elapsed) > perf_max_ms_) {
+    perf_max_ms_ = static_cast<double>(elapsed);
+  }
+  FlushPerf(started_at);
+}
+
+void LyricsWindowBase::FlushPerf(long long now_ms) {
+  if (perf_frames_ <= 0) {
+    return;
+  }
+  if (perf_window_started_at_ == 0) {
+    perf_window_started_at_ = now_ms;
+    return;
+  }
+  const long long window = now_ms - perf_window_started_at_;
+  if (window < 5000) {
+    return;
+  }
+  const double average = perf_sum_ms_ / static_cast<double>(perf_frames_);
+  const double interval_ms = static_cast<double>(window) /
+                             static_cast<double>(perf_frames_);
+  lyrics::TraceLine(
+      "perf",
+      std::string("frames=") + std::to_string(perf_frames_) +
+          " avg_ms=" + std::to_string(average) +
+          " max_ms=" + std::to_string(perf_max_ms_) +
+          " interval_ms=" + std::to_string(interval_ms) +
+          " slow=" + std::to_string(perf_slow_frames_) +
+          " renderer=" + renderer_.kind_name());
+  perf_frames_ = 0;
+  perf_sum_ms_ = 0.0;
+  perf_max_ms_ = 0.0;
+  perf_slow_frames_ = 0;
+  perf_window_started_at_ = now_ms;
 }
 
 void LyricsWindowBase::UpdateHover(int x, int y) {

@@ -2,7 +2,7 @@
 ; Build with: "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\mconnect.iss
 
 #define MyAppName "Mconnect"
-#define MyAppVersion "1.6.0"
+#define MyAppVersion "1.7.0"
 #define MyAppPublisher "Mconnect"
 #define MyAppURL "https://github.com/Hjdd14/Mconnect-Music_connect"
 #define MyAppExeName "mconnect.exe"
@@ -23,7 +23,10 @@ OutputBaseFilename=Mconnect-Setup-{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=lowest
+; 安装必须提权：Setup.exe 的清单是 requireAdministrator，目标目录解析为
+; C:\Program Files\Mconnect，而不是用户级 LOCALAPPDATA。不提供"仅为我安装"的
+; 降级选项 —— 那样会装到两处，且运行库/注册表类操作没有权限。
+PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#MyAppName}
@@ -89,8 +92,8 @@ end;
   管理器里双击链接；**不自己拼 `cmd /c start ...` 之类的命令行**，那样会踩空格、
   引号、中文路径的坑，也更容易被安全软件拦下来。
 
-  为什么只给链接、不代装：VC++ 运行库本身需要管理员权限，而本安装程序是
-  PrivilegesRequired=lowest，没有权限替用户装。 }
+  为什么只给链接、不代装：VC++ 运行库的官方安装包会拉起自己的 UAC 流程，由系统
+  弹窗说明更清楚；安装器代装会把两个提权弹窗叠在一起，用户反而容易点错。 }
 procedure OpenVCRedistPage();
 var
   ErrorCode: Integer;
@@ -100,6 +103,18 @@ end;
 
 function InitializeSetup(): Boolean;
 begin
+  { 兜底：正常情况下 [Setup] 的 PrivilegesRequired=admin 已经让 Setup.exe 的清单
+    变成 requireAdministrator，双击就会弹 UAC。这里再查一次，是为了在清单被
+    外部工具改写、或用户用降权方式启动时给出明确提示，而不是装到一半报"拒绝访问"。 }
+  if not IsAdminInstallMode then
+  begin
+    MsgBox('安装 Mconnect 需要管理员权限。' + #13#10#13#10
+           + '请关闭本窗口，右键安装包选择「以管理员身份运行」。',
+           mbError, MB_OK);
+    Result := False;
+    exit;
+  end;
+
   Result := True;
   if not VCRuntimeMissing() then
     exit;

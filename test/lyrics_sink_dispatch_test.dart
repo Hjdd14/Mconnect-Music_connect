@@ -315,8 +315,10 @@ void main() {
     final update = calls.firstWhere((call) => call.method == 'update');
     final args = update.arguments as Map<Object?, Object?>;
     expect(args.keys.toSet(), _legacyAndroidKeys);
-    expect(args.containsKey('lineIndex'), isFalse);
+    // 桌面独有的字段仍然不下发给 Android 通道。
     expect(args.containsKey('songTitle'), isFalse);
+    expect(args.containsKey('wordSegments'), isFalse);
+    expect(args.containsKey('coverUrl'), isFalse);
   });
 
   test(
@@ -549,6 +551,14 @@ const Set<String> _legacyAndroidKeys = <String>{
   'highlightRate',
   'isPlaying',
   'hasSong',
+  // 2026-12：Android 悬浮窗开始做行切换动画，这 6 个键随帧下发。
+  // 冻结集合是故意变的（Kotlin 对缺键都有默认值，因此新旧版本互相兼容）。
+  'lineAnimation',
+  'easing',
+  'animationDurationMs',
+  'transitionDurationMs',
+  'reduceMotion',
+  'lineIndex',
 };
 
 const _song = Song(

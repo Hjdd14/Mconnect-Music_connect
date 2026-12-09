@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mconnect/core/lyrics/lyrics_animation_catalog.dart';
+import 'package:mconnect/l10n/l10n.dart';
 import 'package:mconnect/core/lyrics/lyrics_overlay_config.dart';
 import 'package:mconnect/core/lyrics/lyrics_overlay_sink.dart';
 import 'package:mconnect/features/floating_lyrics/presentation/providers/floating_lyrics_provider.dart';
@@ -180,8 +181,11 @@ class LyricsStudio extends ConsumerWidget {
                       .setReduceMotion(value),
           ),
           if (reduceMotion) _ReduceMotionNotice(surface: surface),
+          // 标题里带上当前表面：这两个选择器是**按表面分开存**的（悬浮窗与
+          // 任务栏各一套）。用户滚到这一段时上面的表面切换器常常已经滚出屏幕，
+          // 于是"改了没效果"最可能的真实原因是改到了另一个表面上。
           AnimationPicker<LyricsLineTransition>(
-            title: '行动画',
+            title: isFloating ? '行动画 · 悬浮窗' : '行动画 · 任务栏',
             idPrefix: 'lyrics-line-animation',
             subtitle: '★ 为任务栏推荐；窄条上纵向与翻转变换容易糊',
             options: LyricsAnimationCatalog.lineChoicesFor(surface),
@@ -189,13 +193,21 @@ class LyricsStudio extends ConsumerWidget {
             onSelected: (value) => _setLineAnimation(ref, surface, value),
           ),
           AnimationPicker<LyricsWindowTransition>(
-            title: '窗口动画',
+            title: isFloating ? '窗口动画 · 悬浮窗' : '窗口动画 · 任务栏',
             idPrefix: 'lyrics-window-animation',
             options: LyricsAnimationCatalog.windowChoicesFor(surface),
             selected: config.windowAnimation,
             onSelected: (value) => _setWindowAnimation(ref, surface, value),
           ),
-          _durationPicker(context, ref, surface, config),
+          _durationPicker(
+            context,
+            ref,
+            surface,
+            config,
+            smart: isFloating
+                ? floating.smartAnimationDuration
+                : taskbar.smartAnimationDuration,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Row(
@@ -232,41 +244,13 @@ class LyricsStudio extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     LyricsSurface surface,
-    LyricsOverlayConfig config,
-  ) {
-    final durations = <int>{
-      ...LyricsAnimationCatalog.supportedDurationsMs,
-      // The taskbar default (200 ms) is not one of the floating presets.
-      if (surface == LyricsSurface.taskbar) 200,
-    }.toList()..sort();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text('动画时长', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: <Widget>[
-              for (final duration in durations)
-                ChoiceChip(
-                  key: ValueKey<String>('lyrics-studio-duration-$duration'),
-                  label: Text(duration == 0 ? '关闭' : '$duration 毫秒'),
-                  selected: config.animationDurationMs == duration,
-                  onSelected: (_) => surface == LyricsSurface.floating
-                      ? ref
-                            .read(floatingLyricsProvider.notifier)
-                            .setAnimationDurationMs(duration)
-                      : ref
-                            .read(taskbarLyricsProvider.notifier)
-                            .setAnimationDurationMs(duration),
-                ),
-            ],
-          ),
-        ],
-      ),
+    LyricsOverlayConfig config, {
+    required bool smart,
+  }) {
+    return _DurationSection(
+      surface: surface,
+      config: config,
+      smartDuration: smart,
     );
   }
 
@@ -370,6 +354,187 @@ class _ReduceMotionNotice extends ConsumerWidget {
                         .setReduceMotion(false),
             ),
             child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+/// 动画时长：预设 chips + 自定义输入 + 智能时长开关。
+///
+/// 三者的关系：
+/// * 点预设 / 输入数字 = 显式手动值，**同时把智能时长关掉**（用户已经表达了自己的选择）；
+/// * 打开智能时长 = 每句按自身长度算（120–600ms，且不超过该句 35%），
+///   手动值退化成兜底（最后一句、跳行）；
+/// * 输入 0 = 关闭过渡，智能模式也会被这个 0 压住（见 LyricsTransitionDuration.resolve）。
+class _DurationSection extends ConsumerStatefulWidget {
+  const _DurationSection({
+    required this.surface,
+    required this.config,
+    required this.smartDuration,
+  });
+
+  final LyricsSurface surface;
+  final LyricsOverlayConfig config;
+  final bool smartDuration;
+
+  @override
+  ConsumerState<_DurationSection> createState() => _DurationSectionState();
+}
+
+class _DurationSectionState extends ConsumerState<_DurationSection> {
+  late final TextEditingController _controller;
+  final FocusNode _focus = FocusNode();
+  String? _error;
+
+  bool get _isFloating => widget.surface == LyricsSurface.floating;
+
+  String get _surfaceKey => _isFloating ? "floating" : "taskbar";
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: widget.config.animationDurationMs.toString(),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _DurationSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final current = widget.config.animationDurationMs.toString();
+    if (!_focus.hasFocus && _controller.text != current) {
+      _controller.text = current;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  FloatingLyricsNotifier get _floatingNotifier =>
+      ref.read(floatingLyricsProvider.notifier);
+
+  TaskbarLyricsNotifier get _taskbarNotifier =>
+      ref.read(taskbarLyricsProvider.notifier);
+
+  Future<void> _writeDuration(int value) async {
+    if (_isFloating) {
+      await _floatingNotifier.setAnimationDurationMs(value);
+      await _floatingNotifier.setSmartAnimationDuration(false);
+    } else {
+      await _taskbarNotifier.setAnimationDurationMs(value);
+      await _taskbarNotifier.setSmartAnimationDuration(false);
+    }
+  }
+
+  void _submitText() {
+    final raw = _controller.text.trim();
+    final parsed = int.tryParse(raw);
+    final l10n = context.l10n;
+    if (parsed == null) {
+      setState(() => _error = l10n.lyricsStudioDurationInvalid);
+      return;
+    }
+    final clamped = parsed.clamp(0, 1000);
+    setState(() {
+      _error = null;
+      _controller.text = clamped.toString();
+    });
+    _writeDuration(clamped);
+  }
+
+  Future<void> _setSmart(bool value) async {
+    if (_isFloating) {
+      await _floatingNotifier.setSmartAnimationDuration(value);
+    } else {
+      await _taskbarNotifier.setSmartAnimationDuration(value);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final smart = widget.smartDuration;
+    final durations = <int>{
+      ...LyricsAnimationCatalog.supportedDurationsMs,
+      // 任务栏默认 200ms 不在悬浮窗预设里。
+      if (!_isFloating) 200,
+    }.toList()..sort();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            l10n.lyricsStudioDurationTitle,
+            style: theme.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: <Widget>[
+              for (final duration in durations)
+                ChoiceChip(
+                  key: ValueKey<String>(
+                    'lyrics-studio-duration-$_surfaceKey-$duration',
+                  ),
+                  label: Text(
+                    duration == 0
+                        ? l10n.lyricsStudioDurationOff
+                        : l10n.lyricsStudioDurationMs(duration),
+                  ),
+                  selected:
+                      !smart && widget.config.animationDurationMs == duration,
+                  onSelected: (_) {
+                    setState(() {
+                      _error = null;
+                      _controller.text = duration.toString();
+                    });
+                    _writeDuration(duration);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: ValueKey<String>(
+              'lyrics-studio-duration-input-$_surfaceKey',
+            ),
+            controller: _controller,
+            focusNode: _focus,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            decoration: InputDecoration(
+              labelText: l10n.lyricsStudioDurationCustom,
+              helperText: l10n.lyricsStudioDurationCustomHint,
+              errorText: _error,
+              suffixText: "ms",
+              isDense: true,
+              border: const OutlineInputBorder(),
+            ),
+            onSubmitted: (_) => _submitText(),
+            onTapOutside: (_) {
+              _focus.unfocus();
+              _submitText();
+            },
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            key: ValueKey<String>(
+              'lyrics-studio-smart-duration-$_surfaceKey',
+            ),
+            contentPadding: EdgeInsets.zero,
+            value: smart,
+            onChanged: (value) => _setSmart(value),
+            title: Text(l10n.lyricsStudioSmartDuration),
+            subtitle: Text(l10n.lyricsStudioSmartDurationSubtitle),
           ),
         ],
       ),

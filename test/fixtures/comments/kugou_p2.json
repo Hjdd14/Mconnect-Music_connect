@@ -1,0 +1,66 @@
+{
+  "_comment": "同上，p=2，pagesize=3。与 kugou_p1.json 的 id 集合零重叠（实测）。",
+  "status": 1,
+  "err_code": 0,
+  "msg": "success",
+  "count": 711849,
+  "combine_count": 711849,
+  "str_count": "71w",
+  "childrenid": "20505418",
+  "current_page": 2,
+  "maxPage": 5000,
+  "song_like_num": 1774,
+  "list": [
+    {
+      "id": 1639604280,
+      "content": "游戏是他的晴天，班主任是他的雨天",
+      "user_name": "用户D",
+      "user_pic": "http://example.com/avatar/placeholder.png",
+      "addtime": "2023-08-14 13:25:46",
+      "like": {
+        "count": 34786,
+        "haslike": false,
+        "hasoppose": false,
+        "likenum": 34786,
+        "opposenum": 1
+      },
+      "reply_num": 601,
+      "location": "湖南",
+      "album_audio_id": 32100650
+    },
+    {
+      "id": 1666797300,
+      "content": "真是一个美好的晴天，高考完玩得十分开心。安徽679分，全省605名，去中科大喽。[玫瑰][玫瑰][玫瑰]祝愿喜欢并一直在听这首歌的人高考也会成功，人生也会成功[玫瑰][玫瑰][玫瑰]。",
+      "user_name": "用户E",
+      "user_pic": "http://example.com/avatar/placeholder.png",
+      "addtime": "2024-07-15 12:32:23",
+      "like": {
+        "count": 25388,
+        "haslike": false,
+        "hasoppose": false,
+        "likenum": 25388,
+        "opposenum": 0
+      },
+      "reply_num": 844,
+      "location": "安徽",
+      "album_audio_id": 32100650
+    },
+    {
+      "id": 1257354511,
+      "content": "听了1314分钟想要这个👍\n                                        祝你天天开心❤️",
+      "user_name": "用户F",
+      "user_pic": "http://example.com/avatar/placeholder.png",
+      "addtime": "2026-10-24 13:13:51",
+      "like": {
+        "count": 1382,
+        "haslike": false,
+        "hasoppose": false,
+        "likenum": 1382,
+        "opposenum": 0
+      },
+      "reply_num": 18,
+      "location": "广西",
+      "album_audio_id": 32100650
+    }
+  ]
+}

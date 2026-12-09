@@ -1,0 +1,66 @@
+{
+  "_comment": "真实响应裁剪：2026-11-18 匿名实测 POST https://gateway.kugou.com/mcomment/v1/cmtlist，mixsongid=32100650（晴天，album_audio_id），pagesize=3，只保留 3 条 list 与关键顶层字段。字段与线上逐字一致，未补造字段。",
+  "status": 1,
+  "err_code": 0,
+  "msg": "success",
+  "count": 711849,
+  "combine_count": 711849,
+  "str_count": "71w",
+  "childrenid": "20505418",
+  "current_page": 1,
+  "maxPage": 5000,
+  "song_like_num": 1774,
+  "list": [
+    {
+      "id": 1723639894,
+      "content": "听《晴天》已听3000多遍了，想要这个",
+      "user_name": "用户A",
+      "user_pic": "http://example.com/avatar/placeholder.png",
+      "addtime": "2025-12-26 19:46:04",
+      "like": {
+        "count": 39643,
+        "haslike": false,
+        "hasoppose": false,
+        "likenum": 39643,
+        "opposenum": 0
+      },
+      "reply_num": 491,
+      "location": "山东",
+      "album_audio_id": 32100650
+    },
+    {
+      "id": 1007907405,
+      "content": "奶奶在一个晴天消失了。",
+      "user_name": "用户B",
+      "user_pic": "http://example.com/avatar/placeholder.png",
+      "addtime": "2024-02-06 11:58:35",
+      "like": {
+        "count": 54045,
+        "haslike": false,
+        "hasoppose": false,
+        "likenum": 54045,
+        "opposenum": 1
+      },
+      "reply_num": 1664,
+      "location": "云南",
+      "album_audio_id": 32100650
+    },
+    {
+      "id": 1168471301,
+      "content": "嘿！bro！今天你也很帅，别往下滑了，接着！",
+      "user_name": "用户C",
+      "user_pic": "http://example.com/avatar/placeholder.png",
+      "addtime": "2026-04-09 21:45:43",
+      "like": {
+        "count": 7590,
+        "haslike": false,
+        "hasoppose": false,
+        "likenum": 7590,
+        "opposenum": 0
+      },
+      "reply_num": 271,
+      "location": "广东",
+      "album_audio_id": 32100650
+    }
+  ]
+}

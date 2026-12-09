@@ -8,6 +8,7 @@ add_executable(${BINARY_NAME} WIN32
   "lyrics/floating_lyrics_window.cpp"
   "lyrics/lyrics_animation.cpp"
   "lyrics/lyrics_renderer.cpp"
+  "lyrics/lyrics_trace.cpp"
   "lyrics/lyrics_window_base.cpp"
   "lyrics/taskbar_geometry.cpp"
   "lyrics/taskbar_lyrics_window.cpp"
@@ -141,6 +142,7 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 # 默认已经生成自己的 trustInfo 片段，再加一份会让合并 manifests 的 mt.exe 失败
 # （LNK1327）。
 target_link_options(${BINARY_NAME} PRIVATE
-  "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
+  "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'"
+  )
 
 add_dependencies(${BINARY_NAME} flutter_assemble)
