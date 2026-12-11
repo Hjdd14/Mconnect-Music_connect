@@ -8,6 +8,7 @@ import 'package:mconnect/features/player/presentation/providers/lyrics_offset_pr
 import 'package:mconnect/features/player/presentation/providers/lyrics_provider.dart';
 import 'package:mconnect/features/player/presentation/providers/player_provider.dart';
 import 'package:mconnect/features/player/presentation/widgets/lyrics_display.dart';
+import 'package:mconnect/features/player/presentation/widgets/word_by_word_lyrics.dart';
 import 'package:mconnect/lyrics/lyrics_display_settings.dart';
 import 'package:mconnect/lyrics/models/lyrics_line.dart';
 import 'package:mconnect/models/artist.dart';
@@ -494,6 +495,126 @@ void main() {
     expect(_nearestAnimatedTextStyle(tester, 'Hello').style.fontSize, 20);
     expect(_nearestAnimatedTextStyle(tester, 'World').style.fontSize, 16);
     expect(_nearestAnimatedTextStyle(tester, 'World').style.height, 1.5);
+  });
+
+  // --- C1：当前行的译文与主行同源染色 --------------------------------------
+
+  test(
+    'the translation sweeps by fraction, not by the original character count',
+    () {
+      // 10-character original, 5-character translation: half sung = 5 of 10 = 3 of
+      // 5 (rounded). Passing the raw 5 would light the whole translation up.
+      expect(
+        translationPlayedCharacters(
+          playedCharacters: 5,
+          sourceLength: 10,
+          translationLength: 5,
+        ),
+        3,
+      );
+      expect(
+        translationPlayedCharacters(
+          playedCharacters: 0,
+          sourceLength: 10,
+          translationLength: 5,
+        ),
+        0,
+      );
+      expect(
+        translationPlayedCharacters(
+          playedCharacters: 10,
+          sourceLength: 10,
+          translationLength: 5,
+        ),
+        5,
+      );
+      // A blank original carries no progress of its own.
+      expect(
+        translationPlayedCharacters(
+          playedCharacters: 4,
+          sourceLength: 0,
+          translationLength: 5,
+        ),
+        0,
+        reason: 'line.text 为空按 0，不能把译文按 4/0 除爆',
+      );
+    },
+  );
+
+  testWidgets('the current line colours its translation like the line itself', (
+    tester,
+  ) async {
+    final notifier = _LyricsTestPlayerNotifier();
+    const document = LyricsDocument(
+      lines: [
+        LyricsLine(
+          timestamp: Duration.zero,
+          text: '1234567890',
+          translation: '一二三四五',
+        ),
+        LyricsLine(timestamp: Duration(seconds: 4), text: 'Next line'),
+      ],
+      format: LyricsFormat.lrc,
+    );
+
+    await _pumpLyricsDisplay(tester, notifier, document);
+    notifier.setProgress(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    final rows = tester
+        .widgetList<PlayedLyricsText>(find.byType(PlayedLyricsText))
+        .toList();
+    expect(rows, hasLength(2), reason: '当前行 = 原文 + 译文，两条都走逐字染色');
+
+    final main = rows.singleWhere((row) => row.text == '1234567890');
+    final translation = rows.singleWhere((row) => row.text == '一二三四五');
+    final colors = Theme.of(tester.element(find.byType(LyricsDisplay)))
+        .colorScheme;
+
+    expect(main.playedCharacters, 5);
+    expect(translation.playedCharacters, 3, reason: '5/10 × 5 字 = 2.5 → 3');
+    expect(translation.playedColor, colors.primary);
+    expect(translation.baseColor, colors.outline);
+    // 逐帧同步用的也是同一个 ticker 快照（这里暂停播放，所以静态值即为进度）。
+    expect(translation.progressListenable, isNull);
+  });
+
+  testWidgets('an unplayed line keeps a single-colour translation', (
+    tester,
+  ) async {
+    final notifier = _LyricsTestPlayerNotifier();
+    const document = LyricsDocument(
+      lines: [
+        LyricsLine(timestamp: Duration.zero, text: 'Hello', translation: '你好'),
+        LyricsLine(
+          timestamp: Duration(seconds: 8),
+          text: 'World',
+          translation: '世界',
+        ),
+      ],
+      format: LyricsFormat.lrc,
+    );
+
+    await _pumpLyricsDisplay(tester, notifier, document);
+
+    // Current line (Hello / 你好): the translation is painted by the shared
+    // sweep widget. The next line's translation stays a plain Text — a line that
+    // has not started playing has nothing to sweep.
+    expect(
+      find.ancestor(
+        of: find.text('你好', findRichText: true),
+        matching: find.byType(PlayedLyricsText),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(
+        of: find.text('世界', findRichText: true),
+        matching: find.byType(PlayedLyricsText),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('a known source is shown as a badge', (tester) async {

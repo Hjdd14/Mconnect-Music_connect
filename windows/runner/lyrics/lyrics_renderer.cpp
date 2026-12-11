@@ -668,6 +668,15 @@ void DrawContentBlockD2D(LyricsRenderer::Backend* backend,
                              boxes.translation_size, color, alpha);
     line.stroke_width = 0.0;
     line.shadow_opacity = 0.0;
+    // 译文也随进度染色：以前 sweep 只交给主行，双语歌词时译文恒为暗色。
+    // 字级时间轴（scene.word_segments）是按**主行**的词算的，套到译文上会按
+    // 主行的断句去切译文，所以这里清空 segments，让 HighlightOffsetX 走
+    // 「按字符均匀推进」的分支 —— 进度 = Clamp01(scene.highlight_progress)。
+    // 高亮色仍取 style.highlight_color；透明度沿用译文的 0.86，描边/阴影保持
+    // 关闭；跑马灯（scroll/marquee_offset）不带进译文，origin_x 用译文自身 rect。
+    line.sweep = sweep && scene.style.word_highlight;
+    line.segments = nullptr;
+    line.highlight_progress = Clamp01(scene.highlight_progress);
     DrawTextLineD2D(backend, target, line);
   }
 
@@ -1061,6 +1070,11 @@ void DrawContentBlockGdiPlus(Gdiplus::Graphics& graphics,
                  color, alpha);
     translated.stroke_width = 0.0;
     translated.shadow_opacity = 0.0;
+    // D2D 不可用时的兜底路径，与主行保持一致：译文同样随进度染色，
+    // 且不吃主行的字级时间轴。
+    translated.sweep = scene.style.word_highlight;
+    translated.segments = nullptr;
+    translated.highlight_progress = Clamp01(scene.highlight_progress);
     DrawTextLineGdiPlus(graphics, translated,
                         caches == nullptr ? nullptr : &caches[1]);
   }

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/desktop/desktop_behavior_settings.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
+import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/desktop/desktop_runtime_status.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
 import '../../../../l10n/l10n.dart';
@@ -73,22 +74,26 @@ class SettingsDesktopPage extends StatelessWidget {
             children: [
               SizedBox(
                 width: 220,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    DesktopSpacing.xl,
-                    DesktopSpacing.sm,
-                    DesktopSpacing.md,
-                    DesktopSpacing.xl,
+                child: AppScrollbar(
+                  builder: (controller) => ListView(
+                    controller: controller,
+                    padding: const EdgeInsets.fromLTRB(
+                      DesktopSpacing.xl,
+                      DesktopSpacing.sm,
+                      DesktopSpacing.md,
+                      DesktopSpacing.xl,
+                    ),
+                    children: [
+                      for (final item in _SettingsSection.values)
+                        _SectionTile(
+                          item: item,
+                          label: item.labelFor(context),
+                          selected: item == section,
+                          onTap: () =>
+                              context.go('/settings?section=${item.id}'),
+                        ),
+                    ],
                   ),
-                  children: [
-                    for (final item in _SettingsSection.values)
-                      _SectionTile(
-                        item: item,
-                        label: item.labelFor(context),
-                        selected: item == section,
-                        onTap: () => context.go('/settings?section=${item.id}'),
-                      ),
-                  ],
                 ),
               ),
               VerticalDivider(
@@ -96,30 +101,33 @@ class SettingsDesktopPage extends StatelessWidget {
                 color: scheme.outlineVariant.withValues(alpha: 0.4),
               ),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    DesktopSpacing.xxl,
-                    DesktopSpacing.sm,
-                    DesktopSpacing.xxl,
-                    DesktopSpacing.xxxl,
+                child: AppScrollbar(
+                  builder: (controller) => ListView(
+                    controller: controller,
+                    padding: const EdgeInsets.fromLTRB(
+                      DesktopSpacing.xxl,
+                      DesktopSpacing.sm,
+                      DesktopSpacing.xxl,
+                      DesktopSpacing.xxxl,
+                    ),
+                    children: [
+                      Text(
+                        section.labelFor(context),
+                        style: DesktopText.headline.copyWith(
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: DesktopSpacing.xs),
+                      Text(
+                        _subtitleFor(context, section),
+                        style: DesktopText.body.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: DesktopSpacing.lg),
+                      _content(context, section),
+                    ],
                   ),
-                  children: [
-                    Text(
-                      section.labelFor(context),
-                      style: DesktopText.headline.copyWith(
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: DesktopSpacing.xs),
-                    Text(
-                      _subtitleFor(context, section),
-                      style: DesktopText.body.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: DesktopSpacing.lg),
-                    _content(context, section),
-                  ],
                 ),
               ),
             ],
@@ -251,7 +259,7 @@ class _SectionTile extends StatelessWidget {
                     label,
                     style: DesktopText.body.copyWith(
                       color: selected ? scheme.primary : scheme.onSurface,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                     ),
                   ),
                 ),

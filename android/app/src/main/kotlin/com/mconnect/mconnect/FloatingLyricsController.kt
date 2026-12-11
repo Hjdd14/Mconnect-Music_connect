@@ -120,6 +120,12 @@ class FloatingLyricsController(
     private var appliedProgress = -1.0
     private var appliedSpanWhole = -1
     private var appliedSpanStep = -1
+
+    // 译文走同一套 span 染色，但按**它自己的**长度换算，所以它的 (whole, step)
+    // 与主行不会同时变化；共用一对快照会让两行互相把对方的"没变，跳过"判据顶掉
+    // （主行先变 → 提前 return → 译文这一帧的染色被丢掉）。
+    private var appliedTranslationSpanWhole = -1
+    private var appliedTranslationSpanStep = -1
     private var appliedFontSize = -1f
     private var appliedShadowOpacity = -1.0
     private var appliedBaseColor = Int.MIN_VALUE
@@ -454,6 +460,8 @@ class FloatingLyricsController(
         appliedProgress = -1.0
         appliedSpanWhole = -1
         appliedSpanStep = -1
+        appliedTranslationSpanWhole = -1
+        appliedTranslationSpanStep = -1
         appliedFontSize = -1f
         appliedShadowOpacity = -1.0
         appliedBaseColor = Int.MIN_VALUE
@@ -691,6 +699,8 @@ class FloatingLyricsController(
         // The highlight color lives in the spans; re-apply them now.
         appliedSpanWhole = -1
         appliedSpanStep = -1
+        appliedTranslationSpanWhole = -1
+        appliedTranslationSpanStep = -1
         applyProgressSpans(appliedProgress.coerceAtLeast(0.0))
         updateDotSelection()
         notifyStyleChanged()
@@ -804,6 +814,8 @@ class FloatingLyricsController(
             // progress instead of waiting for the next anchor.
             appliedSpanWhole = -1
             appliedSpanStep = -1
+            appliedTranslationSpanWhole = -1
+            appliedTranslationSpanStep = -1
             applyProgressSpans(appliedProgress.coerceAtLeast(0.0))
         }
     }
@@ -850,6 +862,8 @@ class FloatingLyricsController(
             appliedProgress = 0.0
             appliedSpanWhole = -1
             appliedSpanStep = -1
+            appliedTranslationSpanWhole = -1
+            appliedTranslationSpanStep = -1
             lyricText?.apply {
                 setTextIfChanged(text)
                 isSelected = text.isNotBlank()
@@ -865,6 +879,10 @@ class FloatingLyricsController(
         }
         if (appliedTranslation != translation) {
             appliedTranslation = translation
+            // 译文换行（同一句原文换了译文，或译文刚出现）也要重染：setText 会把
+            // 旧 span 一起丢掉，而"已染到第几个字"的快照可能恰好没变。
+            appliedTranslationSpanWhole = -1
+            appliedTranslationSpanStep = -1
             translationText?.apply {
                 setTextIfChanged(translation)
                 isSelected = translation.isNotBlank()
@@ -1005,11 +1023,54 @@ class FloatingLyricsController(
      * The character at the boundary is painted with a color blended from the
      * base to the highlight color, which keeps the sweep from looking like a
      * hard per-character hop.
+     *
+     * The translation line is painted by the same routine: same progress, same
+     * quantization, same 末字保满 rule — only the length it is scaled against
+     * differs (its own character count), because an English line and its Chinese
+     * translation are not the same length. Each view therefore keeps its own
+     * pair of (whole, step) snapshots.
      */
     private fun applyProgressSpans(progress: Double) {
-        val view = lyricText ?: return
         appliedProgress = progress.coerceIn(0.0, 1.0)
-        val spannable = view.text as? Spannable ?: return
+
+        applySpanSweep(
+            view = lyricText,
+            previousWhole = appliedSpanWhole,
+            previousStep = appliedSpanStep,
+        ) { whole, step, total ->
+            appliedSpanWhole = whole
+            appliedSpanStep = step
+            debugLog(whole, step, total)
+        }
+
+        applySpanSweep(
+            view = translationText,
+            previousWhole = appliedTranslationSpanWhole,
+            previousStep = appliedTranslationSpanStep,
+        ) { whole, step, _ ->
+            appliedTranslationSpanWhole = whole
+            appliedTranslationSpanStep = step
+        }
+    }
+
+    /**
+     * One view's slice of [applyProgressSpans].
+     *
+     * Extracted rather than copied so the main line and its translation cannot
+     * drift apart: the 末字保满 rule, the blend and the span bookkeeping exist
+     * once. [onApplied] runs only when this view's (whole, step) actually
+     * changed, and it is where the caller stores its own snapshot.
+     */
+    private inline fun applySpanSweep(
+        view: TextView?,
+        previousWhole: Int,
+        previousStep: Int,
+        onApplied: (whole: Int, step: Int, total: Int) -> Unit,
+    ) {
+        // Bound through a local so the receiver is provably non-null for the
+        // invalidate() call at the end of this function.
+        val target = view ?: return
+        val spannable = target.text as? Spannable ?: return
         val total = spannable.length
         if (total <= 0) return
 
@@ -1030,9 +1091,8 @@ class FloatingLyricsController(
         } else {
             (fraction * BLEND_STEPS).toInt().coerceIn(0, BLEND_STEPS)
         }
-        if (whole == appliedSpanWhole && step == appliedSpanStep) return
-        appliedSpanWhole = whole
-        appliedSpanStep = step
+        if (whole == previousWhole && step == previousStep) return
+        onApplied(whole, step, total)
 
         for (span in spannable.getSpans(0, total, ForegroundColorSpan::class.java)) {
             spannable.removeSpan(span)
@@ -1046,6 +1106,9 @@ class FloatingLyricsController(
             )
         }
         if (whole < total && step > 0) {
+            // 未染的部分仍是这个 TextView 自己的底色（译文是
+            // withAlpha(textColor, TRANSLATION_ALPHA)），这里只覆盖"跨在边界上
+            // 的那一个字"：与主行同一个混合函数、同一档步数。
             val blend = blendColor(
                 textColor,
                 highlightColor,
@@ -1058,8 +1121,7 @@ class FloatingLyricsController(
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
         }
-        view.invalidate()
-        debugLog(whole, step, total)
+        target.invalidate()
     }
 
     private fun blendColor(from: Int, to: Int, ratio: Float): Int {

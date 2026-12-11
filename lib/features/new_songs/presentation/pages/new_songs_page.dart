@@ -1,21 +1,25 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/share/song_actions.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/theme/platform_accent.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
+import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/inline_notice.dart';
+import '../../../../core/widgets/section_header.dart';
+import '../../../../core/widgets/song_row.dart';
+import '../../../../l10n/l10n.dart';
 import '../../../../models/platform_type.dart';
 import '../../../../models/song.dart';
 import '../../../../platform/base/music_platform.dart';
-import '../../../download/presentation/widgets/download_button.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../providers/new_songs_provider.dart';
 
 /// 新歌速递 — new releases per platform and region.
 ///
 /// A platform that cannot serve the selected region says so in place of the
-/// list (`该地区暂不支持` / `暂不支持新歌速递`), because an empty list is
+/// list (该地区暂不支持 / 暂不支持新歌速递), because an empty list is
 /// indistinguishable from "no new songs today".
 class NewSongsPage extends ConsumerStatefulWidget {
   const NewSongsPage({super.key});
@@ -40,18 +44,23 @@ class _NewSongsPageState extends ConsumerState<NewSongsPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(newSongsProvider);
+    final l = context.l10n;
     final platforms = PlatformType.musicServices.where((platform) {
       return state.songsForPlatform(platform).isNotEmpty ||
           state.noticeForPlatform(platform) != null ||
           state.errorForPlatform(platform) != null;
     }).toList();
 
+    // 首屏还没有任何数据时的 loading 用共享骨架屏（原来是列表里塞一个转圈，
+    // 数据到位时整屏跳一下）。
+    final firstLoad = state.isLoading && !state.hasAnyData;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('新歌速递'),
+        title: Text(l.discoveryNewSongs),
         actions: [
           IconButton(
-            tooltip: '刷新',
+            tooltip: l.discoverySceneRefresh,
             icon: const Icon(Icons.refresh),
             onPressed: () => ref.read(newSongsProvider.notifier).refresh(),
           ),
@@ -81,40 +90,53 @@ class _NewSongsPageState extends ConsumerState<NewSongsPage> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => ref.read(newSongsProvider.notifier).refresh(),
-              child: AppScrollbar(
-                builder: (controller) => ListView(
-                  controller: controller,
-                  padding: const EdgeInsets.only(bottom: 24),
-                  children: [
-                    if (state.isLoading && !state.hasAnyData)
-                      const Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Center(child: CircularProgressIndicator()),
+              child: firstLoad
+                  ? const AsyncStateView.loading(skeleton: true)
+                  : platforms.isEmpty
+                  ? _emptyState()
+                  : AppScrollbar(
+                      builder: (controller) => ListView(
+                        controller: controller,
+                        padding: const EdgeInsets.only(bottom: 24),
+                        children: [
+                          for (final platform in platforms)
+                            _PlatformNewSongsSection(
+                              platform: platform,
+                              songs: state.songsForPlatform(platform),
+                              notice: state.noticeForPlatform(platform),
+                              error: state.errorForPlatform(platform),
+                              onRetry: () =>
+                                  ref.read(newSongsProvider.notifier).refresh(),
+                              onPlay: (index, songs) => ref
+                                  .read(playerProvider.notifier)
+                                  .playPlaylist(songs, startIndex: index),
+                            ),
+                        ],
                       ),
-                    for (final platform in platforms)
-                      _PlatformNewSongsSection(
-                        platform: platform,
-                        songs: state.songsForPlatform(platform),
-                        notice: state.noticeForPlatform(platform),
-                        error: state.errorForPlatform(platform),
-                        onRetry: () =>
-                            ref.read(newSongsProvider.notifier).refresh(),
-                        onPlay: (index, songs) => ref
-                            .read(playerProvider.notifier)
-                            .playPlaylist(songs, startIndex: index),
-                      ),
-                    if (!state.isLoading && platforms.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(40),
-                        child: Center(child: Text('暂无新歌数据，下拉刷新重试')),
-                      ),
-                  ],
-                ),
-              ),
+                    ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// 一个平台都没有可展示内容：走共享空态，而不是页面自己的 Centered Text。
+  ///
+  /// 仍然可下拉刷新 —— 空态被放进一个总能滚动的 sliver 里，否则
+  /// RefreshIndicator 在空白页上不响应手势，而空态文案正是在让用户下拉。
+  Widget _emptyState() {
+    return const CustomScrollView(
+      physics: AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: AsyncStateView.empty(
+            title: '暂无新歌数据，下拉刷新重试',
+            icon: Icons.music_off_outlined,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -153,138 +175,67 @@ class _PlatformNewSongsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final accent = PlatformAccent.colorOf(context, platform);
     final cs = Theme.of(context).colorScheme;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
+        // 平台分组标题：原来是 16/w600 + 自画圆点 + 手写计数，现在走共享
+        // SectionHeader（竖条 accent + 16/w700 + trailing 计数）。
+        SectionHeader(
+          platform.displayName,
+          accent: accent,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
+          trailing: songs.isEmpty
+              ? null
+              : Text(
+                  l.librarySongCount(songs.length),
+                  style: AppText.caption.copyWith(color: cs.onSurfaceVariant),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                platform.displayName,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
-              if (songs.isNotEmpty)
-                Text(
-                  '${songs.length} 首',
-                  style: TextStyle(fontSize: 12, color: cs.outline),
-                ),
-            ],
-          ),
         ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(
-              children: [
-                Icon(Icons.error_outline, size: 16, color: cs.error),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    error!,
-                    style: TextStyle(fontSize: 12, color: cs.error),
-                  ),
-                ),
-                TextButton(onPressed: onRetry, child: const Text('重试')),
-              ],
+            child: InlineNotice(
+              message: error!,
+              tone: NoticeTone.error,
+              onRetry: onRetry,
             ),
           ),
         if (notice != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, size: 16, color: cs.outline),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    notice!,
-                    key: ValueKey('new-songs-notice-${platform.name}'),
-                    style: TextStyle(fontSize: 12, color: cs.outline),
-                  ),
-                ),
-              ],
+            child: InlineNotice(
+              key: ValueKey('new-songs-notice-${platform.name}'),
+              message: notice!,
             ),
           ),
         for (var i = 0; i < songs.length; i++)
-          _NewSongTile(
-            song: songs[i],
-            accent: accent,
-            onTap: () => onPlay(i, songs),
-          ),
+          _NewSongTile(song: songs[i], onTap: () => onPlay(i, songs)),
       ],
     );
   }
 }
 
 class _NewSongTile extends ConsumerWidget {
-  const _NewSongTile({
-    required this.song,
-    required this.accent,
-    required this.onTap,
-  });
+  const _NewSongTile({required this.song, required this.onTap});
 
   final Song song;
-  final Color accent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
-    final placeholder = Container(
-      width: 48,
-      height: 48,
-      color: accent.withValues(alpha: 0.12),
-      child: Icon(Icons.fiber_new, color: accent),
-    );
-    return ListTile(
+    // 行是共享 SongRow：封面（accent@12% 占位 + 2x 解码）、标题/副标题字阶、
+    // 下载按钮都由组件统一；专辑名放在 secondaryLabel，副标题仍是歌手。
+    return SongRow(
+      song: song,
+      coverSize: 48,
+      secondaryLabel: song.album?.name,
+      trailing: songRowDownloadTrailing(context, song),
       onTap: onTap,
       onLongPress: () => showSongActionsMenu(context, ref, song: song),
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: song.coverUrl == null || song.coverUrl!.isEmpty
-            ? placeholder
-            : CachedNetworkImage(
-                imageUrl: song.coverUrl!,
-                width: 48,
-                height: 48,
-                memCacheWidth: 96,
-                fit: BoxFit.cover,
-                placeholder: (_, _) => placeholder,
-                errorWidget: (_, _, _) => placeholder,
-              ),
-      ),
-      title: Text(
-        song.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15),
-      ),
-      subtitle: Text(
-        song.album?.name != null && song.album!.name.isNotEmpty
-            ? '${song.artistNames} · ${song.album!.name}'
-            : song.artistNames,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, color: cs.outline),
-      ),
-      trailing: DownloadButton(song: song, size: 22),
     );
   }
 }

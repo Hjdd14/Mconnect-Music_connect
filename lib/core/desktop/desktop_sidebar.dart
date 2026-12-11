@@ -2,11 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/library/presentation/providers/my_playlists_provider.dart';
+import '../../l10n/l10n.dart';
 import '../theme/theme_provider.dart';
 import 'desktop_panel_provider.dart';
 import 'desktop_shell_policy.dart';
 import 'desktop_tokens.dart';
 
+/// Left navigation rail / sidebar of the desktop shell.
+///
+/// ## What changed (Windows desktop revamp)
+///
+/// * The four top-level destinations and the library entries are now built from
+///   localised labels instead of hardcoded strings.
+/// * The user's own playlists are listed here (Spotify-style library rail). They
+///   are read from the existing `myPlaylistsProvider` - no new data path, no new
+///   request type, and the section degrades to a single line when the list is
+///   empty, loading or failed.
+/// * The sidebar can actually be collapsed by the user now. The provider existed
+///   but had no writer, so a wide window was permanently stuck at 248 dp.
+/// * "Play queue" used to write a panel tab even when the panel was hidden by a
+///   narrow window, i.e. the click did nothing. It now routes to /queue instead.
+/// * The brand block is a home button (it was pure decoration).
 class DesktopSidebar extends ConsumerWidget {
   final bool collapsed;
   final String? currentPath;
@@ -15,31 +32,43 @@ class DesktopSidebar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
     final path = currentPath ?? GoRouterState.of(context).uri.path;
     final width = collapsed
         ? DesktopShellPolicy.sidebarCollapsedWidth
         : DesktopShellPolicy.sidebarWidth;
+    final windowWidth = MediaQuery.sizeOf(context).width;
+    final canToggle = windowWidth >= DesktopShellPolicy.sidebarLabelBreakpoint;
 
     return SizedBox(
       width: width,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
           DesktopSpacing.sm,
-          DesktopSpacing.sm,
+          DesktopSpacing.xs,
           DesktopSpacing.xs,
           DesktopSpacing.sm,
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 680;
-            final navGap = compact ? DesktopSpacing.sm : DesktopSpacing.lg;
+            final navGap = compact ? DesktopSpacing.xs : DesktopSpacing.md;
             final top = <Widget>[
-              _Brand(collapsed: collapsed),
+              _Brand(
+                collapsed: collapsed,
+                canToggle: canToggle,
+                onToggle: () {
+                  final provider = ref.read(
+                    desktopSidebarCollapsedProvider.notifier,
+                  );
+                  provider.state = !provider.state;
+                },
+              ),
               SizedBox(height: navGap),
               _NavItem(
                 icon: Icons.explore_outlined,
                 activeIcon: Icons.explore,
-                label: '发现',
+                label: l.navDiscover,
                 path: '/',
                 selected: path == '/',
                 collapsed: collapsed,
@@ -47,7 +76,7 @@ class DesktopSidebar extends ConsumerWidget {
               _NavItem(
                 icon: Icons.search,
                 activeIcon: Icons.search,
-                label: '搜索',
+                label: l.navSearch,
                 path: '/search',
                 selected: path == '/search',
                 collapsed: collapsed,
@@ -55,7 +84,7 @@ class DesktopSidebar extends ConsumerWidget {
               _NavItem(
                 icon: Icons.library_music_outlined,
                 activeIcon: Icons.library_music,
-                label: '音乐库',
+                label: l.navLibrary,
                 path: '/library',
                 selected: path == '/library',
                 collapsed: collapsed,
@@ -63,25 +92,41 @@ class DesktopSidebar extends ConsumerWidget {
               _NavItem(
                 icon: Icons.download_outlined,
                 activeIcon: Icons.download,
-                label: '下载',
+                label: l.navDownloads,
                 path: '/downloads',
                 selected: path == '/downloads',
                 collapsed: collapsed,
               ),
               SizedBox(height: navGap),
-              _SectionLabel('资料库', collapsed: collapsed),
+              _SectionLabel(l.commonPlaylist, collapsed: collapsed),
               _NavItem(
                 icon: Icons.folder_open_outlined,
                 activeIcon: Icons.folder_open,
-                label: '本地音乐',
+                label: l.platformLocal,
                 path: '/local-music',
                 selected: path == '/local-music',
                 collapsed: collapsed,
               ),
               _NavItem(
+                icon: Icons.favorite_border,
+                activeIcon: Icons.favorite,
+                label: l.libraryLikes,
+                path: '/likes',
+                selected: path == '/likes',
+                collapsed: collapsed,
+              ),
+              _NavItem(
+                icon: Icons.history,
+                activeIcon: Icons.history,
+                label: l.libraryHistory,
+                path: '/history',
+                selected: path == '/history',
+                collapsed: collapsed,
+              ),
+              _NavItem(
                 icon: Icons.insights_outlined,
                 activeIcon: Icons.insights,
-                label: '听歌统计',
+                label: l.statsTitle,
                 path: '/listening-stats',
                 selected: path == '/listening-stats',
                 collapsed: collapsed,
@@ -89,17 +134,9 @@ class DesktopSidebar extends ConsumerWidget {
               _NavItem(
                 icon: Icons.auto_awesome_outlined,
                 activeIcon: Icons.auto_awesome,
-                label: '智能歌单',
+                label: l.smartPlaylistTitle,
                 path: '/smart-playlists',
                 selected: path == '/smart-playlists',
-                collapsed: collapsed,
-              ),
-              _NavItem(
-                icon: Icons.history,
-                activeIcon: Icons.history,
-                label: '最近播放',
-                path: '/history',
-                selected: path == '/history',
                 collapsed: collapsed,
               ),
             ];
@@ -107,17 +144,26 @@ class DesktopSidebar extends ConsumerWidget {
               _NavItem(
                 icon: Icons.queue_music,
                 activeIcon: Icons.queue_music,
+                // `/queue` lives on the root navigator (see app_router.dart), so
+                // on a wide window the panel is the better destination: it keeps
+                // the library page visible next to the queue.
                 label: '播放队列',
                 path: '/queue',
                 selected: path == '/queue',
                 collapsed: collapsed,
-                onTap: () => ref.read(desktopPanelTabProvider.notifier).state =
-                    DesktopPanelTab.queue,
+                onTap: () {
+                  if (windowWidth >= DesktopShellPolicy.mediumBreakpoint) {
+                    ref.read(desktopPanelTabProvider.notifier).state =
+                        DesktopPanelTab.queue;
+                  } else {
+                    context.push('/queue');
+                  }
+                },
               ),
               _NavItem(
                 icon: Icons.settings_outlined,
                 activeIcon: Icons.settings,
-                label: '设置',
+                label: l.settingsTitle,
                 path: '/settings',
                 selected: path.startsWith('/settings'),
                 collapsed: collapsed,
@@ -128,15 +174,19 @@ class DesktopSidebar extends ConsumerWidget {
               _AccountChip(collapsed: collapsed),
             ];
 
-            // Below a 600-logical-height window the fixed column cannot fit
-            // ten navigation entries plus the account block. Compact density
-            // (32 px rows, no section heading, 4 px gaps) fits every entry in
-            // the 508 px body of a 600 px window; a scroll view remains as a
-            // safety net for even shorter windows.
-            if (!compact) {
+            // Below a 600-logical-height window the fixed column cannot fit the
+            // navigation plus the account block. Compact density (32 px rows, no
+            // playlist tree) fits every entry; a scroll view remains as a safety
+            // net for even shorter windows.
+            if (!compact && !collapsed) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [...top, const Spacer(), ...bottom],
+                children: [
+                  ...top,
+                  SizedBox(height: DesktopSpacing.xs),
+                  const Expanded(child: _PlaylistSection()),
+                  ...bottom,
+                ],
               );
             }
             final content = Column(
@@ -144,16 +194,292 @@ class DesktopSidebar extends ConsumerWidget {
               children: [
                 ...top,
                 SizedBox(height: DesktopSpacing.sm),
+                if (!collapsed) const _PlaylistSection(alwaysCompact: true),
                 ...bottom,
               ],
             );
-            return _SidebarDensity(
-              compact: true,
-              child: constraints.maxHeight < 480
-                  ? _SidebarScroll(child: content)
-                  : content,
-            );
+            if (compact) {
+              return _SidebarDensity(
+                compact: true,
+                child: constraints.maxHeight < 480
+                    ? _SidebarScroll(child: content)
+                    : content,
+              );
+            }
+            return _SidebarDensity(compact: false, child: content);
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// The user's own playlists, rendered as a compact, scrollable list.
+///
+/// Deliberately reads only [myPlaylistsProvider] (local playlists). Platform
+/// playlists live behind a per-platform network load and would turn the sidebar
+/// into a request fan-out; they stay on /platform-playlists.
+class _PlaylistSection extends ConsumerStatefulWidget {
+  /// Compact rendering used by the rail / short window: header + 3 rows, no
+  /// scrolling, no "more".
+  final bool alwaysCompact;
+
+  const _PlaylistSection({this.alwaysCompact = false});
+
+  @override
+  ConsumerState<_PlaylistSection> createState() => _PlaylistSectionState();
+}
+
+class _PlaylistSectionState extends ConsumerState<_PlaylistSection> {
+  bool _expanded = true;
+
+  static const int _collapsedCount = 3;
+  static const int _expandedCount = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final state = ref.watch(myPlaylistsProvider);
+
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        DesktopSpacing.md,
+        DesktopSpacing.sm,
+        DesktopSpacing.xs,
+        DesktopSpacing.xs,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l.desktopPlaylistSection,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: DesktopText.caption.copyWith(
+                color: scheme.onSurfaceVariant,
+                letterSpacing: 0.4,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (!widget.alwaysCompact && state.playlists.length > _collapsedCount)
+            InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              borderRadius: DesktopRadii.smAll,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Icon(
+                  _expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    Widget body;
+    if (state.isLoading && state.playlists.isEmpty) {
+      body = Column(
+        children: List<Widget>.generate(
+          widget.alwaysCompact ? 2 : 4,
+          (index) => const _PlaylistRowSkeleton(),
+        ),
+      );
+    } else if (state.error != null && state.playlists.isEmpty) {
+      body = _PlaylistMessage(
+        icon: Icons.error_outline,
+        text: l.libraryPlaylistLoadFailed,
+        onRetry: () => ref.read(myPlaylistsProvider.notifier).load(),
+      );
+    } else if (state.playlists.isEmpty) {
+      body = _PlaylistMessage(
+        icon: Icons.queue_music,
+        text: l.desktopPlaylistSectionEmpty,
+      );
+    } else {
+      final visible = widget.alwaysCompact || !_expanded
+          ? _collapsedCount
+          : _expandedCount;
+      final items = state.playlists.take(visible).toList();
+      final list = Column(
+        children: [
+          for (final playlist in items)
+            _PlaylistRow(
+              name: playlist.name,
+              songCount: playlist.songCount,
+              selected:
+                  GoRouterState.of(context).uri.path ==
+                  '/playlist/${playlist.platform.name}/${playlist.id}',
+              onTap: () => context.go(
+                '/playlist/${playlist.platform.name}/${playlist.id}',
+              ),
+            ),
+          if (!widget.alwaysCompact &&
+              _expanded &&
+              state.playlists.length > visible)
+            _PlaylistMessage(
+              icon: Icons.more_horiz,
+              text: l.desktopPlaylistMore,
+              onRetry: () => setState(() => _expanded = false),
+            ),
+        ],
+      );
+      body = widget.alwaysCompact
+          ? list
+          : SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: DesktopSpacing.xs),
+              child: list,
+            );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: widget.alwaysCompact ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        if (!widget.alwaysCompact) header,
+        if (widget.alwaysCompact) header,
+        if (widget.alwaysCompact) body else Expanded(child: body),
+      ],
+    );
+  }
+}
+
+class _PlaylistRow extends StatelessWidget {
+  final String name;
+  final int songCount;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _PlaylistRow({
+    required this.name,
+    required this.songCount,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: DesktopRadii.smAll,
+        hoverColor: scheme.onSurface.withValues(alpha: 0.06),
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: DesktopSpacing.sm),
+          child: Row(
+            children: [
+              Icon(
+                Icons.queue_music,
+                size: 15,
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: DesktopSpacing.sm),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DesktopText.caption.copyWith(
+                    color: selected ? scheme.primary : scheme.onSurface,
+                  ),
+                ),
+              ),
+              Text(
+                l.librarySongCount(songCount),
+                style: DesktopText.caption.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlaylistRowSkeleton extends StatelessWidget {
+  const _PlaylistRowSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: DesktopSpacing.sm,
+        vertical: 6,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 14,
+            height: 14,
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(width: DesktopSpacing.sm),
+          Expanded(
+            child: Container(
+              height: 10,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlaylistMessage extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final VoidCallback? onRetry;
+
+  const _PlaylistMessage({
+    required this.icon,
+    required this.text,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onRetry,
+      borderRadius: DesktopRadii.smAll,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesktopSpacing.sm,
+          vertical: DesktopSpacing.xs,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: scheme.onSurfaceVariant),
+            const SizedBox(width: DesktopSpacing.sm),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: DesktopText.caption.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -213,44 +539,106 @@ class _SidebarScrollState extends State<_SidebarScroll> {
 
 class _Brand extends StatelessWidget {
   final bool collapsed;
-  const _Brand({required this.collapsed});
+  final bool canToggle;
+  final VoidCallback onToggle;
+
+  const _Brand({
+    required this.collapsed,
+    required this.canToggle,
+    required this.onToggle,
+  });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: collapsed ? 0 : DesktopSpacing.sm,
-        vertical: DesktopSpacing.xs,
-      ),
-      child: Row(
-        mainAxisAlignment: collapsed
-            ? MainAxisAlignment.center
-            : MainAxisAlignment.start,
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [scheme.primary, scheme.tertiary],
-              ),
-              borderRadius: DesktopRadii.smAll,
+    final l = context.l10n;
+
+    final brand = Row(
+      mainAxisAlignment:
+          collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [scheme.primary, scheme.tertiary],
             ),
-            child: Icon(Icons.graphic_eq, size: 18, color: scheme.onPrimary),
+            borderRadius: DesktopRadii.smAll,
           ),
-          if (!collapsed) ...[
-            const SizedBox(width: DesktopSpacing.sm),
-            Text(
+          child: Icon(Icons.graphic_eq, size: 18, color: scheme.onPrimary),
+        ),
+        if (!collapsed) ...[
+          const SizedBox(width: DesktopSpacing.sm),
+          Expanded(
+            child: Text(
               'Mconnect',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: DesktopText.title.copyWith(
                 color: scheme.onSurface,
                 letterSpacing: -0.3,
               ),
             ),
-          ],
+          ),
+        ],
+      ],
+    );
+
+    if (collapsed) {
+      return Tooltip(
+        message: canToggle ? l.desktopExpandSidebar : 'Mconnect',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: DesktopSpacing.xs),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: canToggle ? onToggle : () => context.go('/'),
+              borderRadius: DesktopRadii.smAll,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: brand,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: DesktopSpacing.sm,
+        vertical: DesktopSpacing.xs,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => context.go('/'),
+                borderRadius: DesktopRadii.smAll,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: brand,
+                ),
+              ),
+            ),
+          ),
+          if (canToggle)
+            IconButton(
+              tooltip: l.desktopCollapseSidebar,
+              onPressed: onToggle,
+              icon: const Icon(Icons.keyboard_double_arrow_left, size: 16),
+              visualDensity: VisualDensity.compact,
+              style: IconButton.styleFrom(
+                minimumSize: const Size(28, 28),
+                padding: EdgeInsets.zero,
+                foregroundColor: scheme.onSurfaceVariant,
+              ),
+            ),
         ],
       ),
     );
@@ -271,16 +659,16 @@ class _SectionLabel extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         DesktopSpacing.md,
-        DesktopSpacing.sm,
-        DesktopSpacing.md,
         DesktopSpacing.xs,
+        DesktopSpacing.md,
+        2,
       ),
       child: Text(
         label,
         style: DesktopText.caption.copyWith(
           color: Theme.of(context).colorScheme.onSurfaceVariant,
           letterSpacing: 0.4,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -312,34 +700,45 @@ class _NavItem extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final foreground = selected ? scheme.primary : scheme.onSurfaceVariant;
     final contents = Container(
-      height: compact ? 32 : 38,
+      height: compact ? 30 : 36,
       padding: EdgeInsets.symmetric(
-        horizontal: collapsed ? 0 : DesktopSpacing.md,
+        horizontal: collapsed ? 0 : DesktopSpacing.sm,
       ),
       decoration: BoxDecoration(
         color: selected ? scheme.primary.withValues(alpha: 0.12) : null,
-        borderRadius: DesktopRadii.mdAll,
+        borderRadius: DesktopRadii.smAll,
       ),
       child: Row(
         mainAxisAlignment: collapsed
             ? MainAxisAlignment.center
             : MainAxisAlignment.start,
         children: [
+          // A 2 dp indicator on the leading edge is what makes the selected row
+          // readable at a glance without adding a second background layer.
+          Container(
+            width: 2,
+            height: selected ? 16 : 0,
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: BorderRadius.circular(1),
+            ),
+          ),
+          if (!collapsed) const SizedBox(width: DesktopSpacing.sm - 2),
           Icon(
             selected ? activeIcon : icon,
-            size: compact ? 18 : 19,
+            size: compact ? 17 : 18,
             color: foreground,
           ),
           if (!collapsed) ...[
-            const SizedBox(width: DesktopSpacing.md),
+            const SizedBox(width: DesktopSpacing.sm),
             Expanded(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: DesktopText.bodyStrong.copyWith(
+                style: DesktopText.body.copyWith(
                   color: selected ? scheme.primary : scheme.onSurface,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),
             ),
@@ -352,22 +751,19 @@ class _NavItem extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap ?? () => context.go(path),
-        borderRadius: DesktopRadii.mdAll,
+        borderRadius: DesktopRadii.smAll,
         hoverColor: scheme.onSurface.withValues(alpha: 0.06),
         child: contents,
       ),
     );
 
-    if (!collapsed) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: compact ? 0 : 1),
-        child: button,
-      );
-    }
-    return Padding(
+    final padded = Padding(
       padding: EdgeInsets.symmetric(vertical: compact ? 0 : 1),
-      child: Tooltip(message: label, child: button),
+      child: button,
     );
+
+    if (!collapsed) return padded;
+    return Tooltip(message: label, child: padded);
   }
 }
 
@@ -389,13 +785,13 @@ class _ThemeToggle extends ConsumerWidget {
         onTap: () => ref
             .read(themeSettingsProvider.notifier)
             .setMode(isDark ? ThemeMode.light : ThemeMode.dark),
-        borderRadius: DesktopRadii.mdAll,
+        borderRadius: DesktopRadii.smAll,
         hoverColor: Theme.of(context).colorScheme.onSurface
             .withValues(alpha: 0.06),
         child: Container(
-          height: compact ? 32 : 38,
+          height: compact ? 30 : 34,
           padding: EdgeInsets.symmetric(
-            horizontal: collapsed ? 0 : DesktopSpacing.md,
+            horizontal: collapsed ? 0 : DesktopSpacing.sm,
           ),
           child: Row(
             mainAxisAlignment: collapsed
@@ -404,14 +800,14 @@ class _ThemeToggle extends ConsumerWidget {
             children: [
               Icon(
                 icon,
-                size: compact ? 18 : 19,
+                size: compact ? 17 : 18,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
               if (!collapsed) ...[
-                const SizedBox(width: DesktopSpacing.md),
+                const SizedBox(width: DesktopSpacing.sm),
                 Text(
                   mode == ThemeMode.system ? '跟随系统' : label,
-                  style: DesktopText.body.copyWith(
+                  style: DesktopText.caption.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
@@ -437,11 +833,11 @@ class _AccountChip extends StatelessWidget {
     final button = Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => context.go('/settings?section=accounts'),
-        borderRadius: DesktopRadii.mdAll,
+        onTap: () => context.go('/settings/accounts'),
+        borderRadius: DesktopRadii.smAll,
         hoverColor: scheme.onSurface.withValues(alpha: 0.06),
         child: Container(
-          height: compact ? 36 : 44,
+          height: compact ? 34 : 40,
           padding: EdgeInsets.symmetric(
             horizontal: collapsed ? 0 : DesktopSpacing.sm,
           ),
@@ -451,11 +847,11 @@ class _AccountChip extends StatelessWidget {
                 : MainAxisAlignment.start,
             children: [
               CircleAvatar(
-                radius: compact ? 12 : 14,
+                radius: compact ? 12 : 13,
                 backgroundColor: scheme.primary.withValues(alpha: 0.16),
                 child: Icon(
                   Icons.person_outline,
-                  size: compact ? 14 : 16,
+                  size: compact ? 13 : 15,
                   color: scheme.primary,
                 ),
               ),

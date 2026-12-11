@@ -1,5 +1,231 @@
 # Changelog
 
+## 2026-12-11 - 修复播放页叠影与双语歌词译文染色
+
+> 版本仍是 1.7.1+27；产物已重打（dist/1.7.1，校验和见该目录 SHA256SUMS.txt）。
+
+### 1. Windows 全屏播放页与主页面"两层叠在一起"
+
+根因不是路由透明，而是 **DWM 帧延伸让客户区变成带 alpha 的合成区域**：
+上一轮为让 Mica 透出来调用了 `DwmExtendFrameIntoClientArea(-1)`，Flutter 子窗口并不做 alpha 合成、
+也不保证每帧清屏，于是上一个路由的像素留在屏幕上；叠加 ambient 把 surface alpha 降到 0.55，
+就出现「侧栏/我喜欢」与播放页同时清晰可见（截图里播放页标题正好落在 46 dp 命令栏下方，是旧帧残留的指纹）。
+
+- **移除帧延伸**：`setBackdrop` 只保留 `DWMWA_SYSTEMBACKDROP_TYPE` 与沉浸式深色属性（只影响标题栏/边框）；
+  `extended` 字段保留在协议里但恒为 false。
+- `desktopBackdropActive` 收紧为 `applied && extended == true`：客户区看不到材质时不再降低 ambient 透明度
+  （否则只是把桌面壁纸换成窗口底色，平白降低可读性）。
+- **/player 自身强制不透明**：`DesktopAmbientBackground(forceOpaque: true)`，与 Mica 状态无关。
+- 移动端 `/player` 的 `PlayerGlassRouteSurface` 不透明 floor 经断言确认仍然成立，未改动。
+- 新增 `test/player_desktop_route_opacity_test.dart`（5 例，含红→绿：forceOpaque 关掉即红、把材质分支拍平也红）。
+
+### 2. 双语歌词只有主行染色，译文一直不变色
+
+三处都改：
+
+| 位置 | 改动 |
+|---|---|
+| 应用内歌词（移动全屏页/桌面歌词面板） | 当前行的译文改用 `PlayedLyricsText`，按**比例**换算已唱字数（原文 10 字唱 5 字 → 译文 6 字亮 3 字），并共享同一帧 ticker；非当前行保持暗色 |
+| Android 悬浮歌词 | `applyProgressSpans` 抽出 `applySpanSweep`，主行与译文各跑一遍（同样的末字保满、同样的边界半字混合），译文有独立量化快照 |
+| Windows 悬浮窗 + 任务栏歌词 | `lyrics_renderer.cpp` 的译文行补 `sweep`（D2D 与 GDI+ 兜底两条路径），并清空主行的 `word_segments`，避免用主行的字级时间轴去切译文 |
+
+新增 Dart 断言 4 条（含源码级）：当前行译文是 `PlayedLyricsText` 且字数按比例；非当前行仍是普通 `Text`；
+Kotlin 侧断言 `applyProgressSpans` 同时作用于 `lyricText` 与 `translationText`。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | **2204 passed / 11 skipped / 0 failed** |
+| Windows 编译 | `flutter build windows --debug` 与 `--release` 均通过 |
+| Android | `flutter build apk --release --split-per-abi` 通过（三 ABI） |
+| i18n | 1472 / 基线 1496，含中文文件数 121 |
+
+
+## 2026-12-10（发布） - v1.7.1 产物与版本同步
+
+> 本轮改动：桌面端重构（命令栏/侧栏歌单树/播放条三段式/表格多选与右键）、移动端视觉统一
+> （AppRadius / AppText / SongCover / SectionHeader / PlatformBadge / InlineNotice / SongRow）、
+> miuix 主题槽补完与玻璃调参、音量与静音、Windows 原生 Mica。
+> 详见下方三个 2026-12-10 条目。
+
+### 版本与产物
+
+| 位置 | 值 |
+|---|---|
+| `pubspec.yaml` | `1.7.1+27` |
+| `app_constants.dart` | `v1.7.1` |
+| `installer/mconnect.iss` | `1.7.1` |
+| `windows/runner/Runner.rc` | `1,7,1,27` / `"1.7.1"` |
+| `installer/launcher/launcher.rc` | `1,7,1,27` / `"1.7.1"` |
+| `PROJECT.md` | `1.7.1+27` |
+
+产物（`dist/1.7.1/`，附 `SHA256SUMS.txt`）：
+
+| 文件 | 大小 | 说明 |
+|---|---|---|
+| `Mconnect-Setup-1.7.1.exe` | 18.95 MB | Windows 安装器（自动提权启动器 + Inno） |
+| `Mconnect-1.7.1-windows-portable.zip` | 23.3 MB | 免安装便携版（已排除本机数据/临时文件/符号表） |
+| `Mconnect-1.7.1-arm64-v8a.apk` | 34.7 MB | Android 真机首选 |
+| `Mconnect-1.7.1-armeabi-v7a.apk` | 31.4 MB | 老 32 位机 |
+| `Mconnect-1.7.1-x86_64.apk` | 37.3 MB | 模拟器 / x86 平板 |
+| `Mconnect-1.7.1-android.zip` | 53.1 MB | 三个 ABI 打包 |
+
+校验：
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | 2195 passed / 11 skipped |
+| exe 资源版本 | `1.7.1+27`（FileVersion / ProductVersion） |
+| 安装器版本 | `1.7.1`（launcher 资源） |
+| APK sha1 | `7710f485…`（与 Flutter 生成的 .sha1 一致） |
+
+> 注意（AGENTS §1）：分包 APK 的实际 versionCode 会被 ABI 加权（arm64 = 2017），
+> 因此分包装过之后 universal 包会被判为降级而装不上；反方向正常。
+
+
+## 2026-12-10（第三阶段） - 音量、原生 Mica、共享歌曲行
+
+> 版本号未变（1.7.0+26）。平台/网络/存储层未改；新增依赖 0。
+
+### 音量与静音（新功能）
+
+- `PlayerState` 增 `volume`（0..1，默认 1.0）与 `isMuted`，`copyWith` / `==` / `hashCode` 同步
+  （不把两者写进 `==` 的话，拖滑条和点静音都不会刷新 UI）。
+- `setVolume` / `toggleMute`：**不经过播放互斥锁**（避免与 seek 互锁），静音保留原电平、再点恢复；
+  音量持久化到 Hive，重启恢复。
+- 关键修正：淡入淡出是"包络"，用户音量是"电平"，两者改为相乘（`包络 × volume`，静音 = 0），
+  换算只在 `_safeSetVolume` 一处发生 —— 于是淡入淡出、音量看门狗、睡眠定时、播放器重建恢复全部自动尊重用户音量。
+  并修掉一个真实缺陷：**音量看门狗把控制器音量和 1.0 比较，用户设 0.5 或静音时每 5 秒被拉回满音量**
+  （"滑条自己弹回去、静音不生效"的根因）。
+- 入口：桌面播放条（宽窗 hover 展开、窄窗弹窗）、右侧面板、沉浸播放页、移动全屏播放页（AppBar 图标）。
+
+### Windows 原生 Mica
+
+- runner 新增 `setBackdrop` 通道方法：`DWMWA_SYSTEMBACKDROP_TYPE`（Mica / Acrylic / MicaAlt / 关闭）
+  + `DWMWA_USE_IMMERSIVE_DARK_MODE`，并仅在属性被接受时调用 `DwmExtendFrameIntoClientArea(-1)`
+  把材质延伸进客户区。
+- Dart 侧 `applyDesktopBackdrop`：按 (主题亮度, 模式) 缓存，键盘/主题切换时只发一次通道调用；
+  失败 / 旧版 Windows / 通道缺失一律静默回退，未生效时背景数值与改动前逐像素一致（单测钉住）。
+- 生效时桌面背景自动降低自身遮罩（surface 1.0→0.55、封面模糊 1.0→0.45、scrim 全档下调），
+  让系统材质透出来而不是被盖住。
+- **注意**：已用 `flutter build windows --debug` 验证编译通过；真机是否肉眼可见取决于引擎子窗口是否带 alpha，
+  无法在本环境证实。
+
+### 共享歌曲行
+
+- 新增 `SongRow`（序号 / 封面 / 标题 / 副标题 / 平台角标 / 额外信息行 / 尾部动作 / 多选 / 当前曲高亮 /
+  封面旁标记槽）。十四份各自实现的歌曲行收敛到一个组件，列宽、字号、圆角、占位色不再各自漂移。
+- 14 个页面完成迁移：喜欢、历史、每日推荐、新歌速递、场景歌单、榜单行、专辑、歌手、歌单详情、队列、
+  搜索、本地音乐、榜单中心（榜单无关行除外）。
+- 队列的「正在播放」标记回到封面旁（`leadingBadge`），不再被挤到操作区。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | **2195 passed / 11 skipped / 0 failed** |
+| i18n | 1472（基线 1496），含中文文件数 121 |
+| Windows 构建 | `flutter build windows --debug` 通过（含新增 C++） |
+
+
+## 2026-12-10（第二阶段） - 移动端视觉统一 + miuix 补完 + 桌面端收尾
+
+> 版本号未变（1.7.0+26）。仍然只改展示与交互层；平台/网络/存储/provider 签名零变更，无新增依赖。
+
+### 移动端（Material 与 Miuix 共用）
+
+- **统一视觉词表**：新增 `AppRadius`（6/8/12/16/20/28）、`AppText`（11–24 共 7 档语义字阶）、
+  `SongCover` / `ArtistAvatar`、`SectionHeader`、`PlatformBadge`、`InlineNotice`。
+  以前同一个 46 dp 封面有 4/6/8/10 四种圆角和 4 种占位底色，同一行文字有 14/15/16 三种字号。
+- **14 个页面完成迁移**：喜欢、历史、每日推荐、新歌速递、场景歌单、榜单行、专辑、歌手、
+  歌单详情、平台歌单、队列、搜索、本地音乐、榜单中心。
+  分区标题 6 种写法 → 1 种；平台角标 3 种截断 → 1 种；`outline` 当正文色全部改 `onSurfaceVariant`。
+- **下拉刷新补齐**：歌单详情、平台歌单（此前是同类取数页里唯二没有的）。
+- **交互补齐**：每日推荐/场景歌单的歌曲行补长按菜单；场景行那个"点了没反应的播放图标"换成下载按钮。
+- **三态统一**：新歌速递整页三态改 `AsyncStateView`（骨架/必须可重试），平台级错误改 `InlineNotice`。
+- **搜索骨架屏**：行高 68 → 72（与真实两行结果同高，数据到达不再跳 4 dp）；系统开启"减少动画"时不播 shimmer。
+
+### miuix（液态玻璃）
+
+- **修掉假覆写**：`listTileTheme` 的 shape/padding/height 三条等于 Material 默认值（64 处 ListTile 毫无变化），
+  改为不覆写并写明理由；`dividerTheme.space` 0.5 → 8（原来比线本身还细）。
+- **补齐 9 个主题槽**：icon、iconButton（40×40 + 48 dp 触控）、splashFactory + 全部按压 overlay、
+  popupMenu、checkbox、radio、textSelection、dialog 底色、sheet 底色、输入框填充、圆形进度线宽。
+- **玻璃可读性**：播放页色散 0.02 → 0.006、模糊 6 → 8（厚度 18 保留，液态感不削）；
+  底栏玻璃补 1 dp 描边 + 阴影（与降级分支同参数）；未选中图标提高对比度。
+- **大字修正**：胶囊高度改用 `scale(labelFontSize)/labelFontSize`（Android 14 非线性缩放），
+  `barHeight()` 与 `build()` 共用同一实现。
+
+### Windows 桌面端
+
+- **下载页虚拟化**：200 行「已完成」由一次性 `Column` 改为 `SliverList.builder`（首屏只建 14 行），
+  区块提示条换共享 `InlineNotice`。
+- **每日推荐页**：删掉自造的第三套歌曲行，改用 `DesktopSongTable`（与库/搜索同构，补上时长列）。
+- **本地音乐页**：删掉复制了 9 个手写列宽的整条行，改用 `DesktopSongRow(leadingCover:)`
+  （新增可选参数，默认行为逐字未变），列几何由 `DesktopSongTableMetrics` 唯一决定。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | **2151 passed / 11 skipped / 0 failed** |
+| i18n 预算 | 1472 处（基线 1496，净减 24）；文件数 121 = 基线 |
+| 新增测试 | 令牌/组件 5、桌面命令栏 2、快捷键 3、多选 2、下载懒加载 4、本地音乐 2 |
+
+
+## 2026-12-10 - 桌面端重构（第一阶段）与移动端缺陷修复
+
+> 版本号未变（仍是 1.7.0+26）；本轮只改前端展示与交互，未改任何平台/网络/存储接口，未新增依赖。
+
+### Windows 桌面端
+
+- **窗口导航栏（新）**：顶部 46 dp 命令栏 —— 后退 / 当前页标题 / 搜索入口（显示 `Ctrl K`）/ 设置。
+  以前桌面外壳从侧栏直接跳到内容板，没有"我在哪、怎么回去"的窗口级位置。
+- **侧栏重做**：分组改为「浏览 / 歌单 / 资料库」；**我的歌单**在侧栏列出（读现有 `myPlaylistsProvider`，
+  含加载骨架与空/错态，可展开收起）；品牌区可点回首页；**侧栏可手动折叠**（`Ctrl B`）——
+  该 provider 之前没有任何写入方，宽窗口永远固定在 248 dp。
+- **「播放队列」修复**：窄窗（< 1120）点击原本毫无反应（只写了被隐藏的面板页签），
+  现在窄窗直接进入 `/queue`，宽窗打开面板队列页签。
+- **播放条重排**：宽窗改为三段式（左：封面/标题/喜欢；中：随机-上一首-播放-下一首-循环 + 进度；
+  右：音质/评论/歌词/队列/正在播放/下载/更多）。以前九个控件挤在一行，1120 宽时标题被压到 150 dp。
+  新增 **「正在播放」按钮**，面板收起后终于有了回入口。进度条 hover 变粗、间距对齐。
+- **右侧面板**：拖动进度条**每像素发一次 seek**（并各排一次 Hive 落盘）→ 改为拖拽期间本地状态、
+  松手只 seek 一次；播放键**恒为 ▶** → 随 `isPlaying` 切换并带 tooltip；三个页签切换有交叉淡入。
+- **歌曲表格**：行高 54→56、封面 36→40、操作列 84→96；**单击即播**（取消与双击的重复绑定：
+  它让每次单击延迟 300 ms，双击还会把歌重置到 0 秒）；行 key 去掉 index（排序后不再整表重建）；
+  新增**右键菜单**（播放 / 下一首播放 / 加入队列 / 喜欢 / 更多操作）；新增 **Ctrl/Shift 多选**
+  与批量条（全选 / 加入队列 / 喜欢 / 取消）。
+- **键盘**：新增全局快捷键 —— `空格` 播放暂停、`Ctrl ←/→` 上/下一首、`Ctrl F`/`Ctrl K` 搜索、
+  `Ctrl B` 折叠侧栏、`Esc` 关面板/返回；输入框聚焦时不劫持按键。桌面主题补 `focusColor`，
+  键盘焦点第一次可见。
+- **视觉**：标题与内容左边缘对齐（>1464 px 时原本是两条基准线）；设置页两栏、统计/最近播放补滚动条；
+  加载态改用**骨架屏**（复用真实行高，切换不再跳 4 px）；统计柱状图加数值 tooltip；
+  发现页 hero 封面改走 `DesktopNetworkImage`（不再按原图解码）；8 处 w500/w600 收敛到 w400/w700。
+
+### Android（Material / Miuix 共用）
+
+- **底部遮挡修复**：有底部安全区时迷你播放器会压住导航胶囊（3 键导航重叠约 30 dp）。
+  `playerBottomInset` 现在包含 `viewPadding.bottom`（零安全区时数值不变）。
+- **历史页分组**：日期分组头用闭包变量累积，向上滚动后「今天/昨天」会消失；改为预计算标签列表。
+- **发现页推荐网格**：固定 360 dp 高度里放三行（实需 429 dp），第三行永远被裁且网格变成第二个滚动体；
+  改为随页面滚动、不再内嵌滚动。
+- **音乐库**：去掉与 `RouteBottomInset` 叠加的 88 dp 尾巴。
+- **触控目标**：共享下载按钮 30×30 → 48×48（暂停态 24×24 → 48×48，图标不变）；
+  歌单/队列的拖拽把手 20×20 → 48×48。
+- **无障碍**：下载页 7 个、搜索页 3 个、我喜欢与退出登录的纯图标按钮补 tooltip；
+  评论数角标在窄窗仍按原预算隐藏数字。
+
+### 已知未做（下一阶段）
+
+- 桌面端音量/静音控件（需要给 `PlayerState` 增加字段，超出"不改接口"的范围）。
+- 下载页 200 行「已完成」仍未虚拟化。
+- 原生 Mica / 自绘标题栏（会改 `windows/runner`，需单独批准）。
+
 ## 2026-12-09（安装器 3） - 启动器补回图标与版本信息
 
 > 版本仍是 1.7.0+26，安装器覆盖同名文件（19:18，18.92 MB）。

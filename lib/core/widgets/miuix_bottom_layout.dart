@@ -75,7 +75,7 @@ class MiuixBottomLayout {
   /// Depends only on the nav capsule's own geometry, never on whether that
   /// capsule is currently mounted.
   static double playerBottomInset(BuildContext context) =>
-      FloatingGlassNavBar.bottomMargin + navCapsuleHeight(context) + playerGap;
+      navBottomInset(context) + navCapsuleHeight(context) + playerGap;
 
   /// The player's bottom inset for the active bottom-bar style.
   ///

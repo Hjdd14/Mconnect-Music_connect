@@ -9,10 +9,10 @@
 // 程序图标：与安装器/应用同一枚（资源管理器、任务栏、文件属性都读它）
 1 ICON "..\\app_icon.ico"
 
-// 版本信息：让 exe 属性里显示 Mconnect 1.7.0，而不是空白
+// 版本信息：让 exe 属性里显示 Mconnect 1.7.1，而不是空白
 1 VERSIONINFO
-FILEVERSION 1,7,0,26
-PRODUCTVERSION 1,7,0,26
+FILEVERSION 1,7,1,27
+PRODUCTVERSION 1,7,1,27
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,11 +22,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Mconnect"
       VALUE "FileDescription", "Mconnect 安装程序"
-      VALUE "FileVersion", "1.7.0"
+      VALUE "FileVersion", "1.7.1"
       VALUE "InternalName", "Mconnect-Setup"
-      VALUE "OriginalFilename", "Mconnect-Setup-1.7.0.exe"
+      VALUE "OriginalFilename", "Mconnect-Setup-1.7.1.exe"
       VALUE "ProductName", "Mconnect"
-      VALUE "ProductVersion", "1.7.0"
+      VALUE "ProductVersion", "1.7.1"
     END
   END
   BLOCK "VarFileInfo"

@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-
-import '../../../../core/share/song_actions.dart';
-import '../../../../core/theme/platform_accent.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/share/song_actions.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../l10n/l10n.dart';
-import '../../../../models/song.dart';
 import '../../../../models/platform_type.dart';
+import '../../../../models/song.dart';
 import '../../../download/domain/entities/download_task.dart';
 import '../../../download/presentation/providers/download_provider.dart';
 import '../../../player/presentation/providers/player_provider.dart';
@@ -17,9 +15,6 @@ import '../providers/likes_provider.dart';
 
 class LikesPage extends ConsumerWidget {
   const LikesPage({super.key});
-
-  Color _platformColor(PlatformType platform) =>
-      PlatformAccent.neutralColorOf(platform);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -67,16 +62,11 @@ class LikesPage extends ConsumerWidget {
               title: l.libraryLikesEmptyForPlatform,
               icon: Icons.filter_alt_off_outlined,
             )
-          : _buildSongList(context, ref, state, notifier),
+          : _buildSongList(context, ref, state),
     );
   }
 
-  Widget _buildSongList(
-    BuildContext context,
-    WidgetRef ref,
-    LikesState state,
-    LikesNotifier notifier,
-  ) {
+  Widget _buildSongList(BuildContext context, WidgetRef ref, LikesState state) {
     final songs = state.filteredSongs;
     return AppScrollbar(
       builder: (controller) => ListView.builder(
@@ -85,18 +75,19 @@ class LikesPage extends ConsumerWidget {
         itemCount: songs.length,
         itemBuilder: (context, index) {
           final song = songs[index];
-          return _SongTile(
+          // 行本身交给共享 SongRow：序号、封面、平台角标、喜欢按钮都是它的参数，
+          // 这一页不再自己拼 ListTile + 心形 IconButton（判定已喜欢是组件内部的
+          // `SongRowLikeButton`，页面不再写一遍）。
+          return SongRow(
             key: ValueKey('${song.platform.name}_${song.id}'),
             song: song,
             index: index + 1,
-            platformColor: _platformColor(song.platform),
+            showPlatformBadge: true,
+            showLikeButton: true,
             onTap: () {
               ref
                   .read(playerProvider.notifier)
                   .playPlaylist(songs, startIndex: index);
-            },
-            onLike: () async {
-              await notifier.toggleLike(song);
             },
             // Long-press opens the shared song menu, so the gesture means the
             // same thing here as it does on the other song lists. `isLiked` is
@@ -117,89 +108,6 @@ class LikesPage extends ConsumerWidget {
           );
         },
       ),
-    );
-  }
-}
-
-class _SongTile extends StatelessWidget {
-  final Song song;
-  final int index;
-  final Color platformColor;
-  final VoidCallback onTap;
-  final VoidCallback onLike;
-  final VoidCallback onLongPress;
-
-  const _SongTile({
-    super.key,
-    required this.song,
-    required this.index,
-    required this.platformColor,
-    required this.onTap,
-    required this.onLike,
-    required this.onLongPress,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: SizedBox(
-        width: 32,
-        child: Center(
-          child: Text(
-            '$index',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.outline,
-              fontSize: 13,
-            ),
-          ),
-        ),
-      ),
-      title: Text(
-        song.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15),
-      ),
-      subtitle: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(
-              color: platformColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Text(
-              song.platform.displayName.substring(
-                0,
-                song.platform.displayName.length.clamp(0, 2),
-              ),
-              style: TextStyle(fontSize: 10, color: platformColor),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              song.artistNames,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.outline,
-                fontSize: 13,
-              ),
-            ),
-          ),
-        ],
-      ),
-      trailing: IconButton(
-        icon: Icon(
-          Icons.favorite,
-          color: Theme.of(context).colorScheme.error,
-          size: 20,
-        ),
-        onPressed: onLike,
-      ),
-      onTap: onTap,
-      onLongPress: onLongPress,
     );
   }
 }

@@ -15,6 +15,7 @@ import 'package:mconnect/core/constants/app_constants.dart';
 import 'package:mconnect/core/diagnostics/diagnostics_export.dart';
 import 'package:mconnect/core/diagnostics/diagnostics_service.dart';
 import 'package:mconnect/core/theme/app_background.dart';
+import 'package:mconnect/core/theme/app_text.dart';
 import 'package:mconnect/core/source_matching/source_match_settings.dart';
 import 'package:mconnect/core/theme/app_background_provider.dart';
 import 'package:mconnect/core/theme/app_theme.dart';
@@ -1632,9 +1633,9 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       child: Text(
         title,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
+        // One heading metric for the whole app (13 / w700 / primary). This
+        // page, the library and discovery each had their own before.
+        style: AppText.groupLabel.copyWith(
           color: Theme.of(context).colorScheme.primary,
         ),
       ),
@@ -1744,6 +1745,7 @@ class _PlatformLoginTile extends StatelessWidget {
             ),
       trailing: isLoggedIn
           ? IconButton(
+              tooltip: context.l10n.accountLogout,
               icon: Icon(Icons.logout, size: 20, color: cs.error),
               onPressed: () {
                 showDialog(

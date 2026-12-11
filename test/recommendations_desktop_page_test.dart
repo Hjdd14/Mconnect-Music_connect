@@ -174,11 +174,10 @@ void main() {
       find.byKey(const ValueKey('recommendations-play-all')),
       findsOneWidget,
     );
-    // The full page carries rows the 12-card teaser never showed.
-    expect(
-      find.byKey(const ValueKey('recommendation-row-netease-n-14')),
-      findsOneWidget,
-    );
+    // The full page carries rows the 12-card teaser never showed. The rows are
+    // the shared DesktopSongTable now, so the key is the table's own
+    // (platform, id) key rather than the page-local recommendation-row-* one.
+    expect(find.byKey(const ValueKey('song-netease-n-14')), findsOneWidget);
   });
 }
 

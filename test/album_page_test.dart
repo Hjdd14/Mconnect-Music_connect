@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mconnect/core/widgets/song_row.dart';
 import 'package:mconnect/features/album/presentation/pages/album_page.dart';
 import 'package:mconnect/features/album/presentation/providers/album_provider.dart';
 import 'package:mconnect/models/album.dart';
@@ -87,10 +88,12 @@ void main() {
     expect(find.text('播放全部'), findsOneWidget);
     expect(find.text('整张缓存'), findsOneWidget);
 
+    // Track rows are the shared `SongRow` now (`core/widgets/song_row.dart`),
+    // so the tree is scanned for that widget instead of the old `ListTile`.
     final titles = tester
         .widgetList<Text>(
           find.descendant(
-            of: find.byType(ListTile),
+            of: find.byType(SongRow),
             matching: find.byType(Text),
           ),
         )

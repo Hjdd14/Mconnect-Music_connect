@@ -23,6 +23,7 @@ import '../widgets/lyrics_display.dart';
 import '../widgets/playback_options_sheet.dart';
 import '../widgets/playlist_picker_sheet.dart';
 import '../widgets/quality_bottom_sheet.dart';
+import '../widgets/volume_control.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../l10n/l10n.dart';
 
@@ -252,6 +253,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             if (song != null) DownloadButton(song: song),
             // 评论入口（设置里关掉评论、或平台不支持评论时，按钮自己渲染成空）。
             if (song != null) CommentEntryButton(song: song),
+            // 音量：只放图标，滑条在弹窗里。**不能**塞进正文那一排 —— 全屏页正文
+            // 是 SingleChildScrollView，在 800x600 下只差 20dp 就会变得可滚动，
+            // 而可滚动会让纵向下滑关闭手势被滚动视图抢走（widget_test 的
+            // 「swipe down 关闭」用例正是这条护栏）。
+            const VolumeControlButton(iconSize: 20, compact: true),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert),
               onSelected: (value) {

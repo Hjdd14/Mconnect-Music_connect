@@ -186,6 +186,49 @@ class DesktopIntegrationService {
   Future<bool> setPreventSleep(bool enabled) =>
       _invokeBool('setPreventSleep', enabled);
 
+  /// Windows 11 system backdrop (Mica / Acrylic) behind the window.
+  ///
+  /// [mode] is one of `mica`, `acrylic`, `micaAlt`, `none`; [dark] also sets
+  /// the immersive dark-mode frame attribute so the title bar follows the app
+  /// theme instead of the OS brightness.
+  ///
+  /// `false` is the ordinary answer on Windows 10 and on Windows 11 before
+  /// 22H2: `DWMWA_SYSTEMBACKDROP_TYPE` did not exist there and DWM replies
+  /// `E_INVALIDARG`. The caller keeps painting its own background in that case,
+  /// which is why this answers a bool instead of surfacing the failure as an
+  /// exception.
+  ///
+  /// The answer carries two facts, and they are not the same one:
+  /// `applied` = DWM accepted the material, `extended` = the frame was extended
+  /// over the client area so the material can actually be seen. This method
+  /// returns [applied] (the historical contract) and leaves [extended] in
+  /// [lastBackdropExtended]; a runner that predates the split answers a bare
+  /// bool, which leaves it `null` ("unknown").
+  Future<bool> setBackdrop({required String mode, required bool dark}) async {
+    final result = await _invoke('setBackdrop', {
+      'mode': mode,
+      'dark': dark,
+    });
+    if (result is bool) {
+      lastBackdropExtended = null;
+      return result;
+    }
+    if (result is Map) {
+      final extended = result['extended'];
+      lastBackdropExtended = extended is bool ? extended : null;
+      return result['applied'] == true;
+    }
+    lastBackdropExtended = null;
+    return false;
+  }
+
+  /// Whether the runner extended the DWM frame on the last [setBackdrop], or
+  /// `null` when it cannot say (an older runner answers a bare bool).
+  ///
+  /// `null` means "unknown" and is treated as "the attribute answer is all we
+  /// have", which is exactly the behaviour before the frame extension existed.
+  bool? lastBackdropExtended;
+
   /// The window geometry the runner remembered, or `null` when it has none
   /// (fresh install, or no native handler at all).
   ///

@@ -860,6 +860,24 @@ abstract class AppLocalizations {
   /// **'收起'**
   String get playerCollapse;
 
+  /// No description provided for @playerVolume.
+  ///
+  /// In zh, this message translates to:
+  /// **'音量'**
+  String get playerVolume;
+
+  /// No description provided for @playerMute.
+  ///
+  /// In zh, this message translates to:
+  /// **'静音'**
+  String get playerMute;
+
+  /// No description provided for @playerUnmute.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消静音'**
+  String get playerUnmute;
+
   /// No description provided for @moreActions.
   ///
   /// In zh, this message translates to:
@@ -1850,6 +1868,42 @@ abstract class AppLocalizations {
   /// **'刷新'**
   String get discoverySceneRefresh;
 
+  /// No description provided for @discoveryDaily.
+  ///
+  /// In zh, this message translates to:
+  /// **'每日推荐'**
+  String get discoveryDaily;
+
+  /// No description provided for @discoveryToplists.
+  ///
+  /// In zh, this message translates to:
+  /// **'榜单中心'**
+  String get discoveryToplists;
+
+  /// No description provided for @discoveryNewSongs.
+  ///
+  /// In zh, this message translates to:
+  /// **'新歌速递'**
+  String get discoveryNewSongs;
+
+  /// No description provided for @discoveryRecommendations.
+  ///
+  /// In zh, this message translates to:
+  /// **'歌单推荐'**
+  String get discoveryRecommendations;
+
+  /// No description provided for @commonSeeAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看全部'**
+  String get commonSeeAll;
+
+  /// No description provided for @commonCloseHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭提示'**
+  String get commonCloseHint;
+
   /// No description provided for @discoverySceneSongCount.
   ///
   /// In zh, this message translates to:
@@ -1903,6 +1957,126 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{value} 毫秒'**
   String lyricsStudioDurationMs(int value);
+
+  /// No description provided for @desktopBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'后退'**
+  String get desktopBack;
+
+  /// No description provided for @desktopOpenPlayer.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开播放页'**
+  String get desktopOpenPlayer;
+
+  /// No description provided for @desktopContextMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多操作…'**
+  String get desktopContextMore;
+
+  /// No description provided for @desktopSelectionCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已选择 {count} 首'**
+  String desktopSelectionCount(int count);
+
+  /// No description provided for @desktopSelectionQueue.
+  ///
+  /// In zh, this message translates to:
+  /// **'加入队列'**
+  String get desktopSelectionQueue;
+
+  /// No description provided for @desktopSelectionClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消选择'**
+  String get desktopSelectionClear;
+
+  /// No description provided for @desktopNextAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入下一首'**
+  String get desktopNextAdded;
+
+  /// No description provided for @downloadContinue.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续下载'**
+  String get downloadContinue;
+
+  /// No description provided for @downloadCancel.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消下载'**
+  String get downloadCancel;
+
+  /// No description provided for @downloadRemoveRecord.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除记录'**
+  String get downloadRemoveRecord;
+
+  /// No description provided for @downloadRemoveFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除下载文件'**
+  String get downloadRemoveFile;
+
+  /// No description provided for @searchClearInput.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除输入'**
+  String get searchClearInput;
+
+  /// No description provided for @libraryCollectPlaylist.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏歌单'**
+  String get libraryCollectPlaylist;
+
+  /// No description provided for @libraryUncollectPlaylist.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消收藏歌单'**
+  String get libraryUncollectPlaylist;
+
+  /// No description provided for @desktopSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索歌曲、歌手、歌单'**
+  String get desktopSearchHint;
+
+  /// No description provided for @desktopCollapseSidebar.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起侧栏'**
+  String get desktopCollapseSidebar;
+
+  /// No description provided for @desktopExpandSidebar.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开侧栏'**
+  String get desktopExpandSidebar;
+
+  /// No description provided for @desktopPlaylistSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'我的歌单'**
+  String get desktopPlaylistSection;
+
+  /// No description provided for @desktopPlaylistSectionEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有自建歌单'**
+  String get desktopPlaylistSectionEmpty;
+
+  /// No description provided for @desktopPlaylistMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多'**
+  String get desktopPlaylistMore;
 }
 
 class _AppLocalizationsDelegate

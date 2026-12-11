@@ -60,7 +60,11 @@ void main() {
 
     // 歌曲来自 legacy toplist_cp：data 包裹层里的 songmid/songname/singer/albumname。
     expect(find.text('我不难过'), findsOneWidget);
-    expect(find.text('Proof'), findsOneWidget);
+    // 2 处（不是 1 处）是有意的：这一站的 fixture 里第二首的 albumname 和
+    // songname 都是 "Proof"，而行改成共享 SongRow 之后专辑名落在
+    // secondaryLabel（单独一行 Text），所以精确匹配会同时命中标题与专辑名。
+    // 以前专辑名和歌手拼在同一行字符串里（"檀健次 · Proof"），精确匹配才只命中标题。
+    expect(find.text('Proof'), findsNWidgets(2));
     expect(find.text('神奇'), findsOneWidget);
     expect(find.textContaining('孙燕姿'), findsWidgets);
 

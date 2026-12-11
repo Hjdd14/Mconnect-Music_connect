@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/desktop/desktop_empty_state.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
 import '../../../../core/desktop/desktop_song_table.dart';
+import '../../../../core/desktop/desktop_song_table_skeleton.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
-import '../../../../models/platform_type.dart';
+import '../../../../core/widgets/app_scrollbar.dart';
+import '../../../../core/widgets/inline_notice.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../../data/local_track_store.dart';
 import '../../domain/local_library_query.dart';
@@ -101,10 +103,13 @@ class _LocalMusicDesktopPageState extends ConsumerState<LocalMusicDesktopPage> {
               child: LinearProgressIndicator(minHeight: 2),
             ),
           if (state.error != null && state.tracks.isNotEmpty)
-            _InlineNotice(
-              message: state.error!,
-              icon: Icons.error_outline,
-              color: Theme.of(context).colorScheme.error,
+            Padding(
+              padding: const EdgeInsets.only(top: DesktopSpacing.sm),
+              child: InlineNotice(
+                message: state.error!,
+                tone: NoticeTone.error,
+                onRetry: () => unawaited(notifier.loadFromIndex()),
+              ),
             ),
           const SizedBox(height: DesktopSpacing.md),
           Expanded(
@@ -123,7 +128,10 @@ class _LocalMusicDesktopPageState extends ConsumerState<LocalMusicDesktopPage> {
     LocalMusicNotifier notifier,
   ) {
     if (state.isLoading && state.tracks.isEmpty) {
-      return const DesktopInlineLoading(label: '正在读取本地曲库');
+      // The bare spinner used to hold one 20 px circle while the table that
+      // replaces it is ~500 px tall, so the page jumped on the swap. The
+      // skeleton already uses DesktopSongTableMetrics, so the row heights match.
+      return const DesktopSongTableSkeleton(rows: 8);
     }
     if (state.error != null && state.tracks.isEmpty) {
       return DesktopInlineError(
@@ -231,7 +239,7 @@ class _LibraryInfoBar extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: DesktopText.caption.copyWith(
                 color: scheme.onSurface,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -379,39 +387,6 @@ class _QueryBar extends StatelessWidget {
   }
 }
 
-class _InlineNotice extends StatelessWidget {
-  const _InlineNotice({
-    required this.message,
-    required this.icon,
-    required this.color,
-  });
-
-  final String message;
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: DesktopSpacing.sm),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: DesktopSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: DesktopText.caption.copyWith(color: color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TrackTable extends StatelessWidget {
   const _TrackTable({
     required this.tracks,
@@ -452,22 +427,44 @@ class _TrackTable extends StatelessWidget {
             ),
             const Divider(height: 1),
             Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(
-                  vertical: DesktopSpacing.xs,
+              child: AppScrollbar(
+                builder: (controller) => ListView.builder(
+                  controller: controller,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: DesktopSpacing.xs,
+                  ),
+                  itemCount: tracks.length,
+                  itemBuilder: (context, index) {
+                    final track = tracks[index];
+                    return DesktopSongRow(
+                      key: ValueKey(track.path),
+                      song: track.toSong(),
+                      index: index,
+                      showAlbum: showAlbum,
+                      albumLabel: track.displayAlbum,
+                      isCurrent: currentSongId == track.path,
+                      onTap: () => onPlay(index),
+                      leadingCover: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: _LocalCover(path: track.coverPath),
+                      ),
+                      trailing: [
+                        IconButton(
+                          tooltip: '播放',
+                          onPressed: () => onPlay(index),
+                          icon: const Icon(Icons.play_arrow, size: 18),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ],
+                    );
+                  },
                 ),
-                itemCount: tracks.length,
-                itemBuilder: (context, index) {
-                  final track = tracks[index];
-                  return _LocalTrackRow(
-                    key: ValueKey(track.path),
-                    track: track,
-                    index: index,
-                    showAlbum: showAlbum,
-                    isCurrent: currentSongId == track.path,
-                    onPlay: () => onPlay(index),
-                  );
-                },
               ),
             ),
           ],
@@ -477,185 +474,10 @@ class _TrackTable extends StatelessWidget {
   }
 }
 
-/// One local-library row.
-///
-/// The shared [DesktopSongRow] renders a [Song] and therefore its cover must be
-/// a URL; a local track's cover is a file on disk (the scanner deliberately does
-/// not put it in Song.coverUrl, which every remote cover consumer treats as a
-/// network image). The columns are the shared ones — same metrics, same header —
-/// so the only thing this row changes is where the thumbnail comes from.
-class _LocalTrackRow extends StatefulWidget {
-  const _LocalTrackRow({
-    super.key,
-    required this.track,
-    required this.index,
-    required this.showAlbum,
-    required this.isCurrent,
-    required this.onPlay,
-  });
-
-  final LocalTrackEntry track;
-  final int index;
-  final bool showAlbum;
-  final bool isCurrent;
-  final VoidCallback onPlay;
-
-  @override
-  State<_LocalTrackRow> createState() => _LocalTrackRowState();
-}
-
-class _LocalTrackRowState extends State<_LocalTrackRow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final track = widget.track;
-    return MouseRegion(
-      onEnter: (_) {
-        if (!_hovered) setState(() => _hovered = true);
-      },
-      onExit: (_) {
-        if (_hovered) setState(() => _hovered = false);
-      },
-      child: Material(
-        color: widget.isCurrent
-            ? scheme.primary.withValues(alpha: 0.1)
-            : Colors.transparent,
-        borderRadius: DesktopRadii.smAll,
-        child: InkWell(
-          onTap: widget.onPlay,
-          mouseCursor: SystemMouseCursors.click,
-          borderRadius: DesktopRadii.smAll,
-          hoverColor: scheme.onSurface.withValues(alpha: 0.05),
-          child: SizedBox(
-            height: DesktopSongTableMetrics.rowHeight,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: DesktopSongTableMetrics.horizontalPadding,
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: DesktopSongTableMetrics.indexWidth,
-                    child: Center(child: _indexBadge(scheme)),
-                  ),
-                  const SizedBox(width: DesktopSpacing.sm),
-                  SizedBox(
-                    width: DesktopSongTableMetrics.coverSize,
-                    height: DesktopSongTableMetrics.coverSize,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: _LocalCover(path: track.coverPath),
-                    ),
-                  ),
-                  const SizedBox(width: DesktopSpacing.md),
-                  Expanded(
-                    flex: 4,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          track.displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: DesktopText.bodyStrong.copyWith(
-                            color: widget.isCurrent
-                                ? scheme.primary
-                                : scheme.onSurface,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          track.displayArtist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: DesktopText.caption.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (widget.showAlbum) ...[
-                    const SizedBox(width: DesktopSpacing.md),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        track.displayAlbum,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: DesktopText.caption.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: DesktopSpacing.sm),
-                  SizedBox(
-                    width: DesktopSongTableMetrics.platformWidth,
-                    child: const Align(
-                      alignment: Alignment.centerLeft,
-                      child: DesktopPlatformBadge(platform: PlatformType.local),
-                    ),
-                  ),
-                  SizedBox(
-                    width: DesktopSongTableMetrics.durationWidth,
-                    child: Text(
-                      formatDesktopDuration(track.duration),
-                      textAlign: TextAlign.right,
-                      style: DesktopText.caption.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: DesktopSongTableMetrics.actionsWidth,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        IconButton(
-                          tooltip: '播放',
-                          onPressed: widget.onPlay,
-                          icon: const Icon(Icons.play_arrow, size: 18),
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
-                          ),
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _indexBadge(ColorScheme scheme) {
-    if (widget.isCurrent) {
-      return Icon(Icons.graphic_eq, size: 16, color: scheme.primary);
-    }
-    if (_hovered) {
-      return Icon(Icons.play_arrow, size: 18, color: scheme.onSurface);
-    }
-    return Text(
-      '${widget.index + 1}',
-      style: DesktopText.caption.copyWith(color: scheme.onSurfaceVariant),
-    );
-  }
-}
-
 /// Local covers are files on disk, not URLs: the shared [DesktopCoverArt] goes
-/// through CachedNetworkImage, which cannot render a Windows path. A row without
-/// a cover keeps the same slot so columns still line up.
+/// through CachedNetworkImage, which cannot render a Windows path. The row puts
+/// this in the shared cover slot, so the column geometry is still the table's.
+/// A row without a cover keeps the same slot so columns still line up.
 class _LocalCover extends StatelessWidget {
   const _LocalCover({required this.path});
 

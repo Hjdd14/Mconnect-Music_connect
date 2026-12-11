@@ -47,11 +47,20 @@ class DesktopPageScaffold extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DesktopPageHeader(
-          title: title,
-          subtitle: subtitle,
-          leading: leading,
-          actions: actions,
+        // The header is bounded by the SAME max width as the content: above
+        // ~1464 px the old version pinned the title to a 32 px screen margin
+        // while the content was centred, so a wide window showed two unrelated
+        // left edges.
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxContentWidth),
+            child: DesktopPageHeader(
+              title: title,
+              subtitle: subtitle,
+              leading: leading,
+              actions: actions,
+            ),
+          ),
         ),
         Expanded(
           child: Padding(

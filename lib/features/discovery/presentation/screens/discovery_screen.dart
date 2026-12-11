@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
-import '../../../../core/widgets/app_scrollbar.dart';
+import '../../../../core/theme/app_text.dart';
+import '../../../../l10n/l10n.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/section_header.dart';
 import '../../../../models/platform_type.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../player/presentation/providers/player_provider.dart';
@@ -67,10 +69,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '发现',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
+              Text(context.l10n.navDiscover, style: AppText.h1),
               const SizedBox(height: 16),
               // Three side-by-side entries, all the same compact weight.
               //
@@ -84,7 +83,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                   Expanded(
                     child: _DiscoveryEntry(
                       icon: Icons.wb_sunny,
-                      label: '每日推荐',
+                      label: context.l10n.discoveryDaily,
                       onTap: () => context.push('/recommendations'),
                     ),
                   ),
@@ -92,7 +91,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                   Expanded(
                     child: _DiscoveryEntry(
                       icon: Icons.leaderboard_outlined,
-                      label: '榜单中心',
+                      label: context.l10n.discoveryToplists,
                       onTap: () => context.push('/toplists'),
                     ),
                   ),
@@ -100,7 +99,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                   Expanded(
                     child: _DiscoveryEntry(
                       icon: Icons.fiber_new_outlined,
-                      label: '新歌速递',
+                      label: context.l10n.discoveryNewSongs,
                       onTap: () => context.push('/new-songs'),
                     ),
                   ),
@@ -114,46 +113,26 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                 onSceneTap: (scene) => context.push('/scene/${scene.id}'),
               ),
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    '歌单推荐',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-                  ),
-                  if (recState.hasData)
-                    TextButton(
-                      onPressed: () => context.push('/recommendations'),
-                      child: const Text('查看全部'),
-                    ),
-                ],
+              SectionHeader(
+                context.l10n.discoveryRecommendations,
+                padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
+                trailing: recState.hasData
+                    ? TextButton(
+                        onPressed: () => context.push('/recommendations'),
+                        child: Text(context.l10n.commonSeeAll),
+                      )
+                    : null,
               ),
-              const SizedBox(height: 8),
               // The grid gets a bounded viewport instead of `Expanded`: inside a
               // scroll view there is no incoming height constraint to expand into,
               // so the recommendation area is given a sensible fixed height and
               // becomes one more thing the page scrolls past.
-              SizedBox(
-                height: _recommendationsViewportHeight(context),
-                child: _recommendationsArea(recState),
-              ),
+              _recommendationsArea(recState),
             ],
           ),
         ),
       ),
     );
-  }
-
-  /// Height for the recommendation grid inside the scroll view.
-  ///
-  /// Two rows of cards plus the gap, measured against the grid's own item extent;
-  /// proportionally smaller on a short (landscape) viewport so the page does not
-  /// become mostly one oversized grid.
-  static double _recommendationsViewportHeight(BuildContext context) {
-    final available = MediaQuery.sizeOf(context).height;
-    if (available < 420) return 220;
-    if (available < 700) return 300;
-    return 360;
   }
 
   /// The 歌单推荐 area below the three compact entries.
@@ -257,16 +236,24 @@ class _RecommendationGrid extends ConsumerWidget {
         .toList();
     final songs = allSongs.map((entry) => entry.song).toList();
 
-    return AppScrollbar(
-      builder: (controller) => GridView.builder(
-        controller: controller,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.75,
-        ),
-        itemCount: allSongs.length.clamp(0, 9),
+    // The grid is a *part of the page*, not a viewport of its own.
+    //
+    // It used to sit inside a fixed-height box (220/300/360 dp) while asking for
+    // three rows of ~135 dp + gaps = 429 dp, so the third row was always clipped
+    // AND the grid became a second vertical scrollable, which made that band of
+    // the page refuse to scroll. `shrinkWrap` + `NeverScrollableScrollPhysics`
+    // lets the outer page scroll own it and removes both defects.
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.75,
+      ),
+      itemCount: allSongs.length.clamp(0, 9),
         itemBuilder: (context, index) {
           final entry = allSongs[index];
           final song = entry.song;
@@ -327,7 +314,6 @@ class _RecommendationGrid extends ConsumerWidget {
             ),
           );
         },
-      ),
     );
   }
 }

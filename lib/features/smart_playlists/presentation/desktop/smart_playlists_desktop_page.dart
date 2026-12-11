@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/desktop/desktop_empty_state.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
+import '../../../../core/desktop/desktop_song_table_skeleton.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../../domain/smart_playlist_rule.dart';
@@ -54,7 +55,7 @@ class SmartPlaylistsDesktopPage extends ConsumerWidget {
   ) {
     final scheme = Theme.of(context).colorScheme;
     if (state.isLoading && state.rules.isEmpty) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      return const DesktopSongTableSkeleton(rows: 8);
     }
     if (state.error != null && state.rules.isEmpty) {
       return DesktopEmptyState(

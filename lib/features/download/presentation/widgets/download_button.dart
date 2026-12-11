@@ -46,22 +46,36 @@ class DownloadButton extends ConsumerWidget {
         )
         .firstOrNull;
 
+    // Every state below uses a 48 dp hit target: this widget is the most-tapped
+    // control in seven song lists, and it used to expose 30x30 (pause: 24x24),
+    // i.e. 62 % (resp. 50 %) of the minimum. The glyph size is unchanged — only
+    // the tappable box grew.
+    const hitSize = 48.0;
+
     if (activeTask != null) {
       // Currently downloading — show progress
       return SizedBox(
-        width: size + 8,
-        height: size + 8,
+        width: hitSize,
+        height: hitSize,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            CircularProgressIndicator(
-              value: activeTask.progress,
-              strokeWidth: 2,
+            SizedBox(
+              width: size + 8,
+              height: size + 8,
+              child: CircularProgressIndicator(
+                value: activeTask.progress,
+                strokeWidth: 2,
+              ),
             ),
             IconButton(
               icon: Icon(Icons.pause, size: size * 0.7),
               padding: EdgeInsets.zero,
-              constraints: BoxConstraints.tightFor(width: size, height: size),
+              tooltip: context.l10n.playerPause,
+              constraints: const BoxConstraints.tightFor(
+                width: hitSize,
+                height: hitSize,
+              ),
               onPressed: () => notifier.pauseDownload(activeTask.id),
             ),
           ],
@@ -70,11 +84,19 @@ class DownloadButton extends ConsumerWidget {
     }
 
     if (completedTask != null) {
-      // Already downloaded
-      return Icon(
-        Icons.download_done,
-        size: size,
-        color: Theme.of(context).colorScheme.tertiary,
+      // Already downloaded. Kept inside the same 48 dp box so a row of these
+      // does not jitter between states.
+      return Tooltip(
+        message: context.l10n.commonDownloaded,
+        child: SizedBox(
+          width: hitSize,
+          height: hitSize,
+          child: Icon(
+            Icons.download_done,
+            size: size,
+            color: Theme.of(context).colorScheme.tertiary,
+          ),
+        ),
       );
     }
 
@@ -92,8 +114,8 @@ class DownloadButton extends ConsumerWidget {
         onLongPress: () => unawaited(_addToOfflineCache(context, ref)),
         customBorder: const CircleBorder(),
         child: SizedBox(
-          width: size + 8,
-          height: size + 8,
+          width: hitSize,
+          height: hitSize,
           child: Icon(Icons.file_download_outlined, size: size),
         ),
       ),

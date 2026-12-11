@@ -62,8 +62,14 @@ class _LibraryDesktopPageState extends ConsumerState<LibraryDesktopPage> {
               ref
                   .read(playerProvider.notifier)
                   .playPlaylist(
+                    // Must be the *filtered* list: the guard above is
+                    // `likes.filteredSongs.isNotEmpty`, so passing the unfiltered
+                    // `songs` queued every platform even after the user filtered
+                    // down to one. The table right below already renders
+                    // `filteredSongs`, so the button also disagreed with what the
+                    // user could see.
                     sortDesktopSongs(
-                      songs,
+                      likes.filteredSongs,
                       key: _sortKey,
                       ascending: _sortAscending,
                     ),

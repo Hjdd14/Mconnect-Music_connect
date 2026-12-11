@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
-
-import '../../../../core/theme/platform_accent.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/share/song_actions.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
-import '../../../../models/song.dart';
+import '../../../../core/widgets/song_row.dart';
+import '../../../../l10n/l10n.dart';
 import '../../../../models/platform_type.dart';
+import '../../../../models/song.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
-import '../../../download/presentation/widgets/download_button.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../providers/recommendations_provider.dart';
 
@@ -70,18 +69,16 @@ class _RecommendationsPageState extends ConsumerState<RecommendationsPage>
     }
   }
 
-  Color _platformColor(PlatformType platform) =>
-      PlatformAccent.colorOf(context, platform);
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(recommendationsProvider);
+    final l = context.l10n;
     final platforms = state.songsByPlatform.keys.toList();
     _syncTabController(platforms.length);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('每日推荐'),
+        title: Text(l.discoveryDaily),
         actions: [
           // `tooltip` is what an icon-only button needs, and it is also the
           // mechanism this page's accessibility case asserts.
@@ -103,7 +100,7 @@ class _RecommendationsPageState extends ConsumerState<RecommendationsPage>
           // mechanism is the icon's own `Icon(semanticLabel: ...)`, which merges
           // upward into the button; that needs its own verified round.
           IconButton(
-            tooltip: '刷新',
+            tooltip: l.discoverySceneRefresh,
             // **Controlled experiment (W3-B).** `Icon(semanticLabel:)` is
             // supposed to put the text into the **label** channel — what a screen
             // reader announces as the button's content description — unlike
@@ -112,7 +109,7 @@ class _RecommendationsPageState extends ConsumerState<RecommendationsPage>
             // button's node) is what the audit test measures. If that assertion
             // fails, this `semanticLabel` is inert and gets removed again rather
             // than left in as a guess.
-            icon: const Icon(Icons.refresh, semanticLabel: '刷新'),
+            icon: Icon(Icons.refresh, semanticLabel: l.discoverySceneRefresh),
             onPressed: () => ref
                 .read(recommendationsProvider.notifier)
                 .loadRecommendations(),
@@ -130,7 +127,7 @@ class _RecommendationsPageState extends ConsumerState<RecommendationsPage>
           : platforms.isEmpty
           ? state.error != null
                 ? AsyncStateView.error(
-                    title: '加载失败',
+                    title: l.commonLoadFailed,
                     message: state.error!,
                     onRetry: () => ref
                         .read(recommendationsProvider.notifier)
@@ -148,7 +145,6 @@ class _RecommendationsPageState extends ConsumerState<RecommendationsPage>
                   platform: platform,
                   songs: songs,
                   error: state.errorsByPlatform[platform],
-                  platformColor: _platformColor(platform),
                   onRetry: () => ref
                       .read(recommendationsProvider.notifier)
                       .loadRecommendations(),
@@ -163,7 +159,6 @@ class _PlatformRecommendations extends StatelessWidget {
   final PlatformType platform;
   final List<Song> songs;
   final String? error;
-  final Color platformColor;
 
   /// Retries the recommendation load. The provider has no per-platform entry
   /// point, so a failed platform is reloaded together with the others.
@@ -173,14 +168,13 @@ class _PlatformRecommendations extends StatelessWidget {
     required this.platform,
     required this.songs,
     required this.error,
-    required this.platformColor,
     required this.onRetry,
   });
 
   @override
   Widget build(BuildContext context) {
     if (songs.isNotEmpty) {
-      return _SongList(songs: songs, platformColor: platformColor);
+      return _SongList(songs: songs);
     }
 
     // A failed platform used to render as an error with no way out. Rule 3 of
@@ -202,9 +196,8 @@ class _PlatformRecommendations extends StatelessWidget {
 
 class _SongList extends ConsumerWidget {
   final List<Song> songs;
-  final Color platformColor;
 
-  const _SongList({required this.songs, required this.platformColor});
+  const _SongList({required this.songs});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -215,45 +208,19 @@ class _SongList extends ConsumerWidget {
         itemCount: songs.length,
         itemBuilder: (context, index) {
           final song = songs[index];
-          return ListTile(
-            leading: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: platformColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Center(
-                child: Text(
-                  '${index + 1}',
-                  style: TextStyle(
-                    color: platformColor,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-            title: Text(
-              song.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15),
-            ),
-            subtitle: Text(
-              song.artistNames,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.outline,
-                fontSize: 13,
-              ),
-            ),
-            trailing: DownloadButton(song: song, size: 22),
+          // 每日推荐的行也是共享 SongRow（序号 + 封面 + 下载按钮），
+          // 不再自己拼 ListTile。
+          return SongRow(
+            song: song,
+            index: index + 1,
+            trailing: songRowDownloadTrailing(context, song),
             onTap: () {
               ref
                   .read(playerProvider.notifier)
                   .playPlaylist(songs, startIndex: index);
             },
+            // 长按菜单位置和其它歌曲列表一致（这一页以前没有）。
+            onLongPress: () => showSongActionsMenu(context, ref, song: song),
           );
         },
       ),

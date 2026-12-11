@@ -9,6 +9,8 @@ import '../../features/library/presentation/providers/likes_provider.dart';
 import '../../features/player/presentation/providers/player_provider.dart';
 import '../../features/player/presentation/widgets/lyrics_display.dart';
 import '../../features/player/presentation/widgets/quality_bottom_sheet.dart';
+import '../../features/player/presentation/widgets/volume_control.dart';
+import '../../l10n/l10n.dart';
 import '../../models/song.dart';
 import '../router/player_route.dart';
 import 'desktop_empty_state.dart';
@@ -67,26 +69,40 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
           ),
           const SizedBox(height: DesktopSpacing.sm),
           Expanded(
-            child: switch (tab) {
-              DesktopPanelTab.nowPlaying =>
-                song == null
-                    ? const DesktopEmptyState(
-                        icon: Icons.music_note,
-                        title: '还没有播放歌曲',
-                        message: '从发现、搜索或音乐库选择一首歌',
-                      )
-                    : _NowPlaying(song: song),
-              DesktopPanelTab.lyrics => const Padding(
-                padding: EdgeInsets.fromLTRB(
-                  DesktopSpacing.sm,
-                  0,
-                  DesktopSpacing.sm,
-                  DesktopSpacing.sm,
+            // Cross-fading the three tabs keeps the panel from snapping when
+            // the user flips between now-playing, lyrics and the queue.
+            child: AnimatedSwitcher(
+              duration: DesktopDurations.panel,
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: switch (tab) {
+                DesktopPanelTab.nowPlaying =>
+                  song == null
+                      ? const DesktopEmptyState(
+                          key: ValueKey('panel-empty'),
+                          icon: Icons.music_note,
+                          title: '还没有播放歌曲',
+                          message: '从发现、搜索或音乐库选择一首歌',
+                        )
+                      : _NowPlaying(
+                          key: ValueKey('panel-now-${song.id}'),
+                          song: song,
+                        ),
+                DesktopPanelTab.lyrics => const Padding(
+                  key: ValueKey('panel-lyrics'),
+                  padding: EdgeInsets.fromLTRB(
+                    DesktopSpacing.sm,
+                    0,
+                    DesktopSpacing.sm,
+                    DesktopSpacing.sm,
+                  ),
+                  child: LyricsDisplay(),
                 ),
-                child: LyricsDisplay(),
-              ),
-              DesktopPanelTab.queue => const _QueuePanel(),
-            },
+                DesktopPanelTab.queue => const _QueuePanel(
+                  key: ValueKey('panel-queue'),
+                ),
+              },
+            ),
           ),
         ],
       ),
@@ -140,7 +156,7 @@ class _PanelTabs extends ConsumerWidget {
                           ? scheme.onSurface
                           : scheme.onSurfaceVariant,
                       fontWeight: item == tab
-                          ? FontWeight.w600
+                          ? FontWeight.w700
                           : FontWeight.w400,
                     ),
                   ),
@@ -153,13 +169,29 @@ class _PanelTabs extends ConsumerWidget {
   }
 }
 
-class _NowPlaying extends ConsumerWidget {
+/// The panel's "now playing" page.
+///
+/// Stateful because the progress slider needs its own drag state: it used to
+/// call `notifier.seek()` from `onChanged`, i.e. one native seek **per pointer
+/// pixel** (each one also scheduling a Hive write) and the thumb was pulled back
+/// by the provider's position on every rebuild. The bar next door already had
+/// the correct pattern; this copies it.
+class _NowPlaying extends ConsumerStatefulWidget {
   final Song song;
 
-  const _NowPlaying({required this.song});
+  const _NowPlaying({super.key, required this.song});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_NowPlaying> createState() => _NowPlayingState();
+}
+
+class _NowPlayingState extends ConsumerState<_NowPlaying> {
+  bool _seeking = false;
+  double _seekValue = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final song = widget.song;
     final scheme = Theme.of(context).colorScheme;
 
     final liked = ref.watch(
@@ -172,6 +204,10 @@ class _NowPlaying extends ConsumerWidget {
     final quality = ref.watch(playerProvider.select((s) => s.currentQuality));
     final position = ref.watch(playerProvider.select((s) => s.position));
     final duration = ref.watch(playerProvider.select((s) => s.duration));
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final isTransitioning = ref.watch(
+      playerProvider.select((s) => s.isTransitioning),
+    );
     final notifier = ref.read(playerProvider.notifier);
 
     return SingleChildScrollView(
@@ -243,7 +279,7 @@ class _NowPlaying extends ConsumerWidget {
                     quality.displayNameFor(song.platform),
                     style: DesktopText.caption.copyWith(
                       color: scheme.primary,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -267,25 +303,49 @@ class _NowPlaying extends ConsumerWidget {
           ),
           const SizedBox(height: DesktopSpacing.md),
           Slider(
-            value: duration.inMilliseconds > 0
-                ? (position.inMilliseconds / duration.inMilliseconds).clamp(
-                    0.0,
-                    1.0,
-                  )
-                : 0,
-            onChanged: duration.inMilliseconds > 0
-                ? (value) => notifier.seek(
-                    Duration(
+            value: _seeking
+                ? (duration.inMilliseconds > 0
+                      ? (_seekValue / duration.inMilliseconds).clamp(0.0, 1.0)
+                      : 0)
+                : (duration.inMilliseconds > 0
+                      ? (position.inMilliseconds / duration.inMilliseconds)
+                            .clamp(0.0, 1.0)
+                      : 0),
+            onChangeStart: duration.inMilliseconds <= 0
+                ? null
+                : (value) => setState(() {
+                    _seeking = true;
+                    _seekValue = value * duration.inMilliseconds;
+                  }),
+            onChanged: duration.inMilliseconds <= 0
+                ? null
+                : (value) => setState(
+                    () => _seekValue = value * duration.inMilliseconds,
+                  ),
+            onChangeEnd: duration.inMilliseconds <= 0
+                ? null
+                : (value) async {
+                    final target = Duration(
                       milliseconds: (value * duration.inMilliseconds).round(),
-                    ),
-                  )
-                : null,
+                    );
+                    setState(() {
+                      _seeking = true;
+                      _seekValue = target.inMilliseconds.toDouble();
+                    });
+                    await notifier.seek(target);
+                    if (!mounted) return;
+                    setState(() => _seeking = false);
+                  },
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                _format(position),
+                _format(
+                  _seeking
+                      ? Duration(milliseconds: _seekValue.round())
+                      : position,
+                ),
                 style: DesktopText.caption.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -308,19 +368,36 @@ class _NowPlaying extends ConsumerWidget {
                 icon: const Icon(Icons.skip_previous, size: 24),
               ),
               const SizedBox(width: DesktopSpacing.md),
+              // The button used to hardcode `Icons.play_arrow`: a paused track
+              // and a playing track looked identical here, and this panel is the
+              // surface a desktop user stares at while listening.
               SizedBox(
                 width: 44,
                 height: 44,
-                child: Material(
-                  color: scheme.primary,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: notifier.togglePlay,
-                    child: Icon(
-                      Icons.play_arrow,
-                      size: 26,
-                      color: scheme.onPrimary,
+                child: Tooltip(
+                  message: isPlaying ? '暂停' : '播放',
+                  child: Material(
+                    color: scheme.primary,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: notifier.togglePlay,
+                      child: Center(
+                        child: isTransitioning
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: scheme.onPrimary,
+                                ),
+                              )
+                            : Icon(
+                                isPlaying ? Icons.pause : Icons.play_arrow,
+                                size: 26,
+                                color: scheme.onPrimary,
+                              ),
+                      ),
                     ),
                   ),
                 ),
@@ -331,6 +408,20 @@ class _NowPlaying extends ConsumerWidget {
                 onPressed: notifier.skipToNext,
                 icon: const Icon(Icons.skip_next, size: 24),
               ),
+            ],
+          ),
+          const SizedBox(height: DesktopSpacing.md),
+          // 面板是"竖向有地方"的那一侧：滑条常驻，不用 hover 才出现。
+          Row(
+            children: [
+              Text(
+                context.l10n.playerVolume,
+                style: DesktopText.caption.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              VolumeControl.expanded(sliderWidth: 150),
             ],
           ),
           const SizedBox(height: DesktopSpacing.sm),
@@ -359,7 +450,7 @@ class _NowPlaying extends ConsumerWidget {
 }
 
 class _QueuePanel extends ConsumerWidget {
-  const _QueuePanel();
+  const _QueuePanel({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -454,7 +545,7 @@ class _QueuePanel extends ConsumerWidget {
                                       ? scheme.primary
                                       : scheme.onSurface,
                                   fontWeight: selected
-                                      ? FontWeight.w600
+                                      ? FontWeight.w700
                                       : FontWeight.w400,
                                 ),
                               ),

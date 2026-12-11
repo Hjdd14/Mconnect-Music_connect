@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,13 +5,18 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/network/api_error_l10n.dart';
 import '../../../../core/network/platform_http.dart';
 import '../../../../core/share/song_actions.dart';
+import '../../../../core/theme/app_radius.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/theme/platform_accent.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/inline_notice.dart';
+import '../../../../core/widgets/section_header.dart';
+import '../../../../core/widgets/song_cover.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../models/album.dart';
 import '../../../../models/artist.dart';
 import '../../../../models/platform_type.dart';
-import '../../../download/presentation/widgets/download_button.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../providers/artist_provider.dart';
 
@@ -85,7 +89,6 @@ class _ArtistPageState extends ConsumerState<ArtistPage> {
                     artist: data.artist,
                     fallbackName: widget.artistName ?? '歌手',
                     platform: widget.platform,
-                    accent: accent,
                     error: data.artistError,
                     onPlayAll: data.topSongs.isEmpty
                         ? null
@@ -93,7 +96,7 @@ class _ArtistPageState extends ConsumerState<ArtistPage> {
                               .read(playerProvider.notifier)
                               .playPlaylist(data.topSongs),
                   ),
-                  const _SectionTitle(title: '专辑'),
+                  const SectionHeader('专辑'),
                   if (data.albums.isNotEmpty)
                     SizedBox(
                       height: 172,
@@ -113,14 +116,24 @@ class _ArtistPageState extends ConsumerState<ArtistPage> {
                     _InlineError(message: data.albumsError!)
                   else
                     const _InlineHint(text: '暂无专辑信息'),
-                  const _SectionTitle(title: '热门歌曲'),
+                  const SectionHeader('热门歌曲'),
                   if (data.topSongsError != null)
                     _InlineError(message: data.topSongsError!)
                   else if (data.topSongs.isEmpty)
                     const _InlineHint(text: '暂无热门歌曲')
                   else
+                    // Shared song row: this list was a hand-built ListTile with
+                    // its own 28 dp rank gutter, so the rank column did not line
+                    // up with the album page's track numbers.
                     for (var i = 0; i < data.topSongs.length; i++)
-                      ListTile(
+                      SongRow(
+                        song: data.topSongs[i],
+                        index: i + 1,
+                        coverSize: 40,
+                        // The album under the artist: two versions of the same
+                        // song differ by album, and the rank list is where the
+                        // user compares them.
+                        secondaryLabel: data.topSongs[i].album?.name,
                         onTap: () => ref
                             .read(playerProvider.notifier)
                             .playPlaylist(data.topSongs, startIndex: i),
@@ -129,34 +142,9 @@ class _ArtistPageState extends ConsumerState<ArtistPage> {
                           ref,
                           song: data.topSongs[i],
                         ),
-                        leading: SizedBox(
-                          width: 28,
-                          child: Text(
-                            '${i + 1}',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Theme.of(context).colorScheme.outline,
-                            ),
-                          ),
-                        ),
-                        title: Text(
-                          data.topSongs[i].name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          data.topSongs[i].album?.name ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context).colorScheme.outline,
-                          ),
-                        ),
-                        trailing: DownloadButton(
-                          song: data.topSongs[i],
-                          size: 22,
+                        trailing: songRowDownloadTrailing(
+                          context,
+                          data.topSongs[i],
                         ),
                       ),
                 ],
@@ -174,7 +162,6 @@ class _ArtistHeader extends StatelessWidget {
     required this.artist,
     required this.fallbackName,
     required this.platform,
-    required this.accent,
     required this.error,
     required this.onPlayAll,
   });
@@ -182,7 +169,6 @@ class _ArtistHeader extends StatelessWidget {
   final Artist? artist;
   final String fallbackName;
   final PlatformType platform;
-  final Color accent;
   final String? error;
   final VoidCallback? onPlayAll;
 
@@ -204,7 +190,7 @@ class _ArtistHeader extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Avatar(url: artist?.avatarUrl, accent: accent),
+              _Avatar(url: artist?.avatarUrl),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -212,21 +198,24 @@ class _ArtistHeader extends StatelessWidget {
                   children: [
                     Text(
                       artist?.name ?? fallbackName,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.h2,
                     ),
                     const SizedBox(height: 4),
                     Text(
                       platform.displayName,
-                      style: TextStyle(fontSize: 12, color: cs.outline),
+                      style: AppText.caption.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
                     if (counts.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Text(
                         counts.join(' · '),
-                        style: TextStyle(fontSize: 12, color: cs.outline),
+                        style: AppText.caption.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                     ],
                     const SizedBox(height: 10),
@@ -250,7 +239,10 @@ class _ArtistHeader extends StatelessWidget {
               brief,
               maxLines: 5,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: cs.outline, height: 1.5),
+              style: AppText.caption.copyWith(
+                color: cs.onSurfaceVariant,
+                height: 1.5,
+              ),
             ),
           ],
         ],
@@ -260,19 +252,14 @@ class _ArtistHeader extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.url, required this.accent});
+  const _Avatar({required this.url});
 
   final String? url;
-  final Color accent;
+
+  static const double size = 96;
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
-      width: 96,
-      height: 96,
-      color: accent.withValues(alpha: 0.12),
-      child: Icon(Icons.person, color: accent, size: 40),
-    );
     // Same pattern as the album cover (`album_page.dart`): a **role-only** label,
     // no artist name (the name is read as adjacent text, so repeating it here
     // would make a screen reader say it twice), and `container: true` so the
@@ -281,24 +268,14 @@ class _Avatar extends StatelessWidget {
     //
     // The whole slot is wrapped (placeholder included, no `avatarUrl` in the
     // fixture) because the role is the same whether or not the image loaded —
-    // which also keeps `CachedNetworkImage` out of the widget test entirely.
+    // which also keeps the network image out of the widget test entirely.
     return Semantics(
       container: true,
       image: true,
       label: '歌手头像',
-      child: ClipOval(
-        child: url == null || url!.isEmpty
-            ? placeholder
-            : CachedNetworkImage(
-                imageUrl: url!,
-                width: 96,
-                height: 96,
-                memCacheWidth: 192,
-                fit: BoxFit.cover,
-                placeholder: (_, _) => placeholder,
-                errorWidget: (_, _, _) => placeholder,
-              ),
-      ),
+      // One round avatar for the app (`song_cover.dart`): the local size,
+      // placeholder colour and `memCacheWidth` used to be re-derived here.
+      child: ArtistAvatar(url: url, size: size),
     );
   }
 }
@@ -310,6 +287,8 @@ class _AlbumCard extends StatelessWidget {
     required this.accent,
   });
 
+  static const double _coverSize = 110;
+
   final Album album;
   final PlatformType platform;
   final Color accent;
@@ -317,14 +296,8 @@ class _AlbumCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final placeholder = Container(
-      height: 110,
-      width: 110,
-      color: accent.withValues(alpha: 0.12),
-      child: Icon(Icons.album, color: accent),
-    );
     return SizedBox(
-      width: 110,
+      width: _coverSize,
       child: InkWell(
         onTap: () => context.push(
           '/album/${platform.name}/${Uri.encodeComponent(album.id)}'
@@ -333,50 +306,25 @@ class _AlbumCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: album.coverUrl == null || album.coverUrl!.isEmpty
-                  ? placeholder
-                  : CachedNetworkImage(
-                      imageUrl: album.coverUrl!,
-                      height: 110,
-                      width: 110,
-                      memCacheWidth: 220,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) => placeholder,
-                      errorWidget: (_, _, _) => placeholder,
-                    ),
+            SongCover(
+              url: album.coverUrl,
+              size: _coverSize,
+              radius: AppRadius.sm,
+              accent: accent,
             ),
             const SizedBox(height: 6),
             Text(
               album.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
+              style: AppText.caption,
             ),
             Text(
               album.releaseDate == null ? '' : '${album.releaseDate!.year}',
-              style: TextStyle(fontSize: 11, color: cs.outline),
+              style: AppText.caption.copyWith(color: cs.onSurfaceVariant),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Text(
-        title,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -395,8 +343,7 @@ class _InlineHint extends StatelessWidget {
         text,
         // Contract rule 2: body copy uses the theme's secondary-text role.
         // `outline` is a *border* colour and fails contrast as copy.
-        style: TextStyle(
-          fontSize: 12,
+        style: AppText.caption.copyWith(
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
@@ -411,23 +358,14 @@ class _InlineError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    // The shared notice surface (radius, tone colours, icon) instead of a
+    // hand-drawn row: the section errors looked different from the page-level
+    // error and from the same notice on any other page. No retry here — a
+    // section that failed has nothing of its own to retry, the page header's
+    // refresh covers it.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline, size: 16, color: cs.onSurfaceVariant),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              message,
-              // Rule 2, as above: this is an error *message*, so it must be
-              // readable body copy rather than a border-coloured label.
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            ),
-          ),
-        ],
-      ),
+      child: InlineNotice(message: message, tone: NoticeTone.error),
     );
   }
 }

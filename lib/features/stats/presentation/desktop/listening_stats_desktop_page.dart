@@ -7,6 +7,7 @@ import '../../../../core/desktop/desktop_empty_state.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
 import '../../../../core/desktop/desktop_section_header.dart';
 import '../../../../core/desktop/desktop_stat_card.dart';
+import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/desktop/desktop_song_table.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
 import '../providers/listening_stats_provider.dart';
@@ -87,73 +88,76 @@ class ListeningStatsDesktopPage extends ConsumerWidget {
     final days = reportValue?.days ?? const <ListeningStatsDay>[];
     final topSongs = state.allSongs.take(10).toList();
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: DesktopSpacing.xxxl),
-      children: [
-        _StatGrid(
-          cards: [
-            DesktopStatCard(
-              icon: Icons.play_circle_outline,
-              label: '播放次数',
-              value: '${state.totalPlayCount}',
-              hint: '累计播放',
-            ),
-            DesktopStatCard(
-              icon: Icons.schedule,
-              label: '听歌时长',
-              value: formatDesktopTotalDuration(state.totalListenDuration),
-              hint: '累计收听',
-            ),
-            DesktopStatCard(
-              icon: Icons.mic_none,
-              label: '常听歌手',
-              value: topArtist?.label ?? '—',
-              hint: topArtist == null ? '暂无数据' : '${topArtist.playCount} 次播放',
-            ),
-            DesktopStatCard(
-              icon: Icons.music_note,
-              label: '常听歌曲',
-              value: topSong?.songName ?? '—',
-              hint: topSong == null ? '暂无数据' : topSong.artistNames,
-            ),
-            DesktopStatCard(
-              icon: Icons.library_music_outlined,
-              label: '收录歌曲',
-              value: '${state.totalSongCount}',
-              hint: '至少播放过一次',
-            ),
-            DesktopStatCard(
-              icon: Icons.calendar_today_outlined,
-              label: '活跃天数',
-              value: '${state.activeDayCount}',
-              hint: '有播放记录的天数',
-            ),
-          ],
-        ),
-        if (report.isLoading)
-          const Padding(
-            padding: EdgeInsets.only(top: DesktopSpacing.md),
-            child: LinearProgressIndicator(minHeight: 2),
+    return AppScrollbar(
+      builder: (controller) => ListView(
+        controller: controller,
+        padding: const EdgeInsets.only(bottom: DesktopSpacing.xxxl),
+        children: [
+          _StatGrid(
+            cards: [
+              DesktopStatCard(
+                icon: Icons.play_circle_outline,
+                label: '播放次数',
+                value: '${state.totalPlayCount}',
+                hint: '累计播放',
+              ),
+              DesktopStatCard(
+                icon: Icons.schedule,
+                label: '听歌时长',
+                value: formatDesktopTotalDuration(state.totalListenDuration),
+                hint: '累计收听',
+              ),
+              DesktopStatCard(
+                icon: Icons.mic_none,
+                label: '常听歌手',
+                value: topArtist?.label ?? '—',
+                hint: topArtist == null ? '暂无数据' : '${topArtist.playCount} 次播放',
+              ),
+              DesktopStatCard(
+                icon: Icons.music_note,
+                label: '常听歌曲',
+                value: topSong?.songName ?? '—',
+                hint: topSong == null ? '暂无数据' : topSong.artistNames,
+              ),
+              DesktopStatCard(
+                icon: Icons.library_music_outlined,
+                label: '收录歌曲',
+                value: '${state.totalSongCount}',
+                hint: '至少播放过一次',
+              ),
+              DesktopStatCard(
+                icon: Icons.calendar_today_outlined,
+                label: '活跃天数',
+                value: '${state.activeDayCount}',
+                hint: '有播放记录的天数',
+              ),
+            ],
           ),
-        const SizedBox(height: DesktopSpacing.xxxl),
-        const DesktopSectionHeader(title: '常听歌手', subtitle: '按累计收听时长排序'),
-        if (artists.isEmpty)
-          const _EmptyHint(message: '还没有足够的歌手数据')
-        else
-          _ArtistBars(artists: artists.take(8).toList()),
-        const SizedBox(height: DesktopSpacing.xxxl),
-        DesktopSectionHeader(
-          title: '最近 14 天',
-          subtitle: days.isEmpty ? '还没有每日汇总' : '每日播放次数',
-        ),
-        _DailyBars(days: days),
-        const SizedBox(height: DesktopSpacing.xxxl),
-        DesktopSectionHeader(
-          title: '常听歌曲',
-          subtitle: '展示前 ${topSongs.length} 首（共 ${state.allSongs.length} 首）',
-        ),
-        _TopSongsList(songs: topSongs),
-      ],
+          if (report.isLoading)
+            const Padding(
+              padding: EdgeInsets.only(top: DesktopSpacing.md),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          const SizedBox(height: DesktopSpacing.xxxl),
+          const DesktopSectionHeader(title: '常听歌手', subtitle: '按累计收听时长排序'),
+          if (artists.isEmpty)
+            const _EmptyHint(message: '还没有足够的歌手数据')
+          else
+            _ArtistBars(artists: artists.take(8).toList()),
+          const SizedBox(height: DesktopSpacing.xxxl),
+          DesktopSectionHeader(
+            title: '最近 14 天',
+            subtitle: days.isEmpty ? '还没有每日汇总' : '每日播放次数',
+          ),
+          _DailyBars(days: days),
+          const SizedBox(height: DesktopSpacing.xxxl),
+          DesktopSectionHeader(
+            title: '常听歌曲',
+            subtitle: '展示前 ${topSongs.length} 首（共 ${state.allSongs.length} 首）',
+          ),
+          _TopSongsList(songs: topSongs),
+        ],
+      ),
     );
   }
 
@@ -269,15 +273,22 @@ class _DailyBars extends StatelessWidget {
                     ),
                     child: Align(
                       alignment: Alignment.bottomCenter,
-                      child: Container(
-                        width: double.infinity,
-                        height: 112 * day.playCount / maxPlays,
-                        decoration: BoxDecoration(
-                          color: scheme.primary.withValues(
-                            alpha: day.playCount == 0 ? 0.14 : 0.72,
-                          ),
-                          borderRadius: const BorderRadius.vertical(
-                            top: DesktopRadii.xs,
+                      // A bar chart without numbers can only be read as "taller
+                      // means more". A tooltip gives the exact count without
+                      // adding a label row that would not fit at 14 columns.
+                      child: Tooltip(
+                        message: '${day.day} · ${day.playCount} 次',
+                        waitDuration: const Duration(milliseconds: 250),
+                        child: Container(
+                          width: double.infinity,
+                          height: 112 * day.playCount / maxPlays,
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(
+                              alpha: day.playCount == 0 ? 0.14 : 0.72,
+                            ),
+                            borderRadius: const BorderRadius.vertical(
+                              top: DesktopRadii.xs,
+                            ),
                           ),
                         ),
                       ),
@@ -299,7 +310,9 @@ class _DailyBars extends StatelessWidget {
                   softWrap: false,
                   textAlign: TextAlign.center,
                   style: DesktopText.caption.copyWith(
-                    fontSize: 10,
+                    // 10 was below every other caption in the app; the
+                    // desktop scale starts at 12.
+                    fontSize: 11,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),

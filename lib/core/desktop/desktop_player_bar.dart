@@ -11,8 +11,10 @@ import '../../features/library/presentation/providers/likes_provider.dart';
 import '../../features/player/presentation/providers/player_provider.dart';
 import '../../features/player/presentation/widgets/playback_options_sheet.dart';
 import '../../features/player/presentation/widgets/quality_bottom_sheet.dart';
+import '../../features/player/presentation/widgets/volume_control.dart';
 import '../../models/audio_quality.dart';
 import '../../models/song.dart';
+import '../../l10n/l10n.dart';
 import '../router/player_route.dart';
 import '../utils/snackbar_helper.dart';
 import 'desktop_network_image.dart';
@@ -20,6 +22,24 @@ import 'desktop_panel_provider.dart';
 import 'desktop_shell_policy.dart';
 import 'desktop_tokens.dart';
 
+/// The bottom transport bar of the desktop shell.
+///
+/// ## Layout
+///
+/// Wide windows (`>= mediumBreakpoint`) use the three-zone arrangement every
+/// desktop player converges on:
+///
+/// ```text
+/// | cover + title + like |   ⏮  ▶  ⏭      |  quality  comments  lyrics  queue  …  |
+/// |                      | 00:42 ─────●──  |                                      |
+/// ```
+///
+/// The transport sits **above** the progress line so the two no longer compete
+/// for one very long row: before this the bar had nine controls and a slider in
+/// a single line, and at 1120 px the title was squeezed to ~150 px.
+///
+/// Narrow windows keep the previous single line (there is no vertical budget at
+/// 80 dp), which is why both shapes exist.
 class DesktopPlayerBar extends ConsumerStatefulWidget {
   final bool compact;
 
@@ -32,6 +52,7 @@ class DesktopPlayerBar extends ConsumerStatefulWidget {
 class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
   bool _seeking = false;
   double _seekValue = 0;
+  bool _progressHovered = false;
 
   @override
   Widget build(BuildContext context) {
@@ -77,192 +98,491 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
           top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
         ),
       ),
-      child: Row(
-        children: [
-          const SizedBox(width: DesktopSpacing.md),
-          _Cover(
-            song: song,
-            onTap: song == null ? null : () => _openPlayer(context),
+      child: widget.compact
+          ? _buildSingleRow(
+              context,
+              song: song,
+              isPlaying: isPlaying,
+              isTransitioning: isTransitioning,
+              quality: quality,
+              isShuffle: isShuffle,
+              repeatMode: repeatMode,
+              liked: liked,
+              notifier: notifier,
+              isNarrow: isNarrow,
+              progress: progress,
+              shownPosition: shownPosition,
+              duration: duration,
+              totalMs: totalMs,
+            )
+          : _buildThreeZone(
+              context,
+              song: song,
+              isPlaying: isPlaying,
+              isTransitioning: isTransitioning,
+              quality: quality,
+              isShuffle: isShuffle,
+              repeatMode: repeatMode,
+              liked: liked,
+              notifier: notifier,
+              isNarrow: isNarrow,
+              progress: progress,
+              shownPosition: shownPosition,
+              duration: duration,
+              totalMs: totalMs,
+            ),
+    );
+  }
+
+  /// Three-zone arrangement for wide windows.
+  Widget _buildThreeZone(
+    BuildContext context, {
+    required Song? song,
+    required bool isPlaying,
+    required bool isTransitioning,
+    required AudioLevel quality,
+    required bool isShuffle,
+    required RepeatMode repeatMode,
+    required bool liked,
+    required PlayerNotifier notifier,
+    required bool isNarrow,
+    required double progress,
+    required Duration shownPosition,
+    required Duration duration,
+    required double totalMs,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        const SizedBox(width: DesktopSpacing.md),
+        // ── Zone 1: what is playing ────────────────────────────────────────
+        SizedBox(
+          width: 300,
+          child: Row(
+            children: [
+              _Cover(
+                song: song,
+                size: 56,
+                onTap: song == null ? null : () => _openPlayer(context),
+              ),
+              const SizedBox(width: DesktopSpacing.md),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      song?.name ?? '未在播放',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DesktopText.bodyStrong.copyWith(
+                        color: song == null
+                            ? scheme.onSurfaceVariant
+                            : scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      song?.artistNames ?? '选择一首歌开始',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DesktopText.caption.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (song != null)
+                IconButton(
+                  tooltip: liked ? context.l10n.commonUnlike : context.l10n.commonLike,
+                  onPressed: () => unawaited(
+                    ref.read(likesProvider.notifier).toggleLike(song),
+                  ),
+                  icon: Icon(
+                    liked ? Icons.favorite : Icons.favorite_border,
+                    size: 17,
+                    color: liked ? scheme.error : scheme.onSurfaceVariant,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
           ),
-          const SizedBox(width: DesktopSpacing.md),
-          SizedBox(
-            width: isNarrow ? 150 : 200,
+        ),
+        // ── Zone 2: transport + progress ───────────────────────────────────
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: DesktopSpacing.lg),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  song?.name ?? '未在播放',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: DesktopText.bodyStrong.copyWith(
-                    color: song == null
-                        ? scheme.onSurfaceVariant
-                        : scheme.onSurface,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _TransportButton(
+                      icon: Icons.shuffle,
+                      tooltip: context.l10n.playerShuffle,
+                      size: 18,
+                      active: isShuffle,
+                      onPressed: notifier.toggleShuffle,
+                    ),
+                    const SizedBox(width: DesktopSpacing.xs),
+                    _TransportButton(
+                      icon: Icons.skip_previous,
+                      tooltip: context.l10n.playerPrevious,
+                      size: 22,
+                      onPressed: notifier.skipToPrevious,
+                    ),
+                    const SizedBox(width: DesktopSpacing.xxs),
+                    _PlayButton(
+                      isPlaying: isPlaying,
+                      isTransitioning: isTransitioning,
+                      enabled: song != null,
+                      onPressed: notifier.togglePlay,
+                      size: 40,
+                    ),
+                    const SizedBox(width: DesktopSpacing.xxs),
+                    _TransportButton(
+                      icon: Icons.skip_next,
+                      tooltip: context.l10n.playerNext,
+                      size: 22,
+                      onPressed: notifier.skipToNext,
+                    ),
+                    const SizedBox(width: DesktopSpacing.xs),
+                    _TransportButton(
+                      icon: repeatMode == RepeatMode.one
+                          ? Icons.repeat_one
+                          : Icons.repeat,
+                      tooltip: context.l10n.playerRepeat,
+                      size: 18,
+                      active: repeatMode != RepeatMode.off,
+                      onPressed: notifier.cycleRepeatMode,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  song?.artistNames ?? '选择一首歌开始',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: DesktopText.caption.copyWith(
-                    color: scheme.onSurfaceVariant,
+                SizedBox(
+                  height: 22,
+                  child: Row(
+                    children: [
+                      Text(
+                        _format(shownPosition),
+                        style: DesktopText.caption.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 11,
+                        ),
+                      ),
+                      const SizedBox(width: DesktopSpacing.sm),
+                      Expanded(
+                        child: MouseRegion(
+                          onEnter: (_) => setState(() => _progressHovered = true),
+                          onExit: (_) => setState(() => _progressHovered = false),
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: _progressHovered ? 4 : 3,
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 12,
+                              ),
+                              thumbShape: RoundSliderThumbShape(
+                                enabledThumbRadius: _progressHovered ? 6 : 4,
+                              ),
+                            ),
+                            child: _buildSlider(
+                              notifier: notifier,
+                              progress: progress,
+                              duration: duration,
+                              totalMs: totalMs,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: DesktopSpacing.sm),
+                      Text(
+                        _format(duration),
+                        style: DesktopText.caption.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: DesktopSpacing.sm),
-          if (song != null)
-            IconButton(
-              tooltip: liked ? '取消喜欢' : '喜欢',
-              onPressed: () =>
-                  unawaited(ref.read(likesProvider.notifier).toggleLike(song)),
-              icon: Icon(
-                liked ? Icons.favorite : Icons.favorite_border,
-                size: 18,
-                color: liked ? scheme.error : scheme.onSurfaceVariant,
+        ),
+        // ── Zone 3: per-song and per-view actions ──────────────────────────
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isNarrow) _QualityChip(quality: quality, song: song),
+            if (song != null)
+              CommentEntryButton(
+                song: song,
+                compact: true,
+                iconSize: 19,
+                // The wide bar has its own action cluster, so the count fits
+                // here; a narrow window still drops it (the same budget rule
+                // the single-row bar uses).
+                showCount: !isNarrow,
               ),
+            // 音量：宽窗口图标常驻、滑条 hover 才展开（96 dp）；窄窗口没有
+            // 这笔宽度预算（实测 760 dp 下悬停溢出 14 dp），退回"图标 + 弹窗"，
+            // 与移动端同一形态。
+            if (isNarrow)
+              const VolumeControlButton(iconSize: 19, compact: true)
+            else
+              VolumeControl.hover(sliderWidth: 96, iconSize: 19),
+            IconButton(
+              tooltip: '歌词',
+              onPressed: () =>
+                  ref.read(desktopPanelTabProvider.notifier).state =
+                      DesktopPanelTab.lyrics,
+              icon: const Icon(Icons.lyrics_outlined, size: 19),
+              visualDensity: VisualDensity.compact,
             ),
-          const SizedBox(width: DesktopSpacing.sm),
-          IconButton(
-            tooltip: '随机',
-            onPressed: notifier.toggleShuffle,
-            icon: Icon(
-              Icons.shuffle,
-              size: 18,
-              color: isShuffle ? scheme.primary : scheme.onSurfaceVariant,
+            IconButton(
+              tooltip: '播放队列',
+              onPressed: () =>
+                  ref.read(desktopPanelTabProvider.notifier).state =
+                      DesktopPanelTab.queue,
+              icon: const Icon(Icons.queue_music, size: 20),
+              visualDensity: VisualDensity.compact,
             ),
-          ),
-          IconButton(
-            tooltip: '上一首',
-            onPressed: notifier.skipToPrevious,
-            icon: const Icon(Icons.skip_previous, size: 22),
-          ),
-          _PlayButton(
-            isPlaying: isPlaying,
-            isTransitioning: isTransitioning,
-            enabled: song != null,
-            onPressed: notifier.togglePlay,
-          ),
-          IconButton(
-            tooltip: '下一首',
-            onPressed: notifier.skipToNext,
-            icon: const Icon(Icons.skip_next, size: 22),
-          ),
-          IconButton(
-            tooltip: '循环',
-            onPressed: notifier.cycleRepeatMode,
-            icon: Icon(
-              repeatMode == RepeatMode.one ? Icons.repeat_one : Icons.repeat,
-              size: 18,
-              color: repeatMode == RepeatMode.off
-                  ? scheme.onSurfaceVariant
-                  : scheme.primary,
+            IconButton(
+              tooltip: context.l10n.playerNowPlaying,
+              onPressed: () =>
+                  ref.read(desktopPanelTabProvider.notifier).state =
+                      DesktopPanelTab.nowPlaying,
+              icon: const Icon(Icons.album_outlined, size: 20),
+              visualDensity: VisualDensity.compact,
             ),
-          ),
-          const SizedBox(width: DesktopSpacing.sm),
-          Expanded(
-            child: Row(
-              children: [
-                Text(
-                  _format(shownPosition),
-                  style: DesktopText.caption.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: DesktopSpacing.sm),
-                Expanded(
-                  child: Slider(
-                    value: progress,
-                    onChangeStart: duration.inMilliseconds <= 0
-                        ? null
-                        : (value) => setState(() {
-                            _seeking = true;
-                            _seekValue = value * totalMs;
-                          }),
-                    onChanged: duration.inMilliseconds <= 0
-                        ? null
-                        : (value) =>
-                              setState(() => _seekValue = value * totalMs),
-                    onChangeEnd: duration.inMilliseconds <= 0
-                        ? null
-                        : (value) async {
-                            // Slider 给的是 0..1 的比例，不是毫秒。这里以前直接
-                            // `value.round()` 当成毫秒 —— 拖到 50% 等于 seek 到
-                            // 0.5 毫秒，于是"松手就回到 0 从头播"。右侧面板和
-                            // 全屏播放页各自乘了时长，所以只有底部这条坏。
-                            final target = Duration(
-                              milliseconds: (value * totalMs).round(),
-                            );
-                            // 保持"正在拖"的视觉直到 seek 真正落地，否则松手瞬间
-                            // 会先闪回旧位置再跳到目标位置。
-                            setState(() {
-                              _seeking = true;
-                              _seekValue = target.inMilliseconds.toDouble();
-                            });
-                            await notifier.seek(target);
-                            if (!mounted) return;
-                            setState(() => _seeking = false);
-                          },
-                  ),
-                ),
-                const SizedBox(width: DesktopSpacing.sm),
-                Text(
-                  _format(duration),
-                  style: DesktopText.caption.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!isNarrow) ...[
+            if (song != null) DownloadButton(song: song),
+            _MoreMenu(song: song),
             const SizedBox(width: DesktopSpacing.sm),
-            _QualityChip(quality: quality, song: song),
           ],
-          // 评论入口就放在进度条这一组里（音质右边、歌词左边）：
-          // 它是"这首歌"的附属信息，跟着时间轴走才符合直觉；此前放在播放页
-          // 标题栏右上角，离进度条隔了整整一屏，用户反馈"太偏"。
-          if (song != null)
-            CommentEntryButton(
-              song: song,
-              compact: true,
-              iconSize: 19,
-              // 窄窗口这一排横向预算已到极限（实测加胶囊会溢出 27 px）：
-              // 只在这里不显示数字，图标本身仍然可点（全屏页/右侧面板照样有数字）。
-              showCount: !isNarrow,
+        ),
+      ],
+    );
+  }
+
+  /// Single line used by the compact bar (< mediumBreakpoint, 80 dp tall).
+  Widget _buildSingleRow(
+    BuildContext context, {
+    required Song? song,
+    required bool isPlaying,
+    required bool isTransitioning,
+    required AudioLevel quality,
+    required bool isShuffle,
+    required RepeatMode repeatMode,
+    required bool liked,
+    required PlayerNotifier notifier,
+    required bool isNarrow,
+    required double progress,
+    required Duration shownPosition,
+    required Duration duration,
+    required double totalMs,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        const SizedBox(width: DesktopSpacing.md),
+        _Cover(
+          song: song,
+          onTap: song == null ? null : () => _openPlayer(context),
+        ),
+        const SizedBox(width: DesktopSpacing.md),
+        SizedBox(
+          // 窄窗口比 150 少 30 dp：单行播放条在 900 dp 下已经贴着上限，再加
+          // 音量入口（40 dp）会把这一行挤到溢出 13 px。标题本来就会省略号截断，
+          // 让出 30 dp 比让整行溢出值得。
+          width: isNarrow ? 120 : 200,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                song?.name ?? '未在播放',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DesktopText.bodyStrong.copyWith(
+                  color: song == null
+                      ? scheme.onSurfaceVariant
+                      : scheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                song?.artistNames ?? '选择一首歌开始',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DesktopText.caption.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: DesktopSpacing.sm),
+        if (song != null)
+          IconButton(
+            tooltip: liked ? context.l10n.commonUnlike : context.l10n.commonLike,
+            onPressed: () =>
+                unawaited(ref.read(likesProvider.notifier).toggleLike(song)),
+            icon: Icon(
+              liked ? Icons.favorite : Icons.favorite_border,
+              size: 18,
+              color: liked ? scheme.error : scheme.onSurfaceVariant,
             ),
-          IconButton(
-            tooltip: '歌词',
-            onPressed: () {
-              if (isNarrow) {
-                pushPlayerOnce(context);
-              } else {
-                ref.read(desktopPanelTabProvider.notifier).state =
-                    DesktopPanelTab.lyrics;
-              }
-            },
-            icon: const Icon(Icons.lyrics_outlined, size: 19),
           ),
-          IconButton(
-            tooltip: '播放队列',
-            onPressed: () {
-              if (isNarrow) {
-                context.push('/queue');
-              } else {
-                ref.read(desktopPanelTabProvider.notifier).state =
-                    DesktopPanelTab.queue;
-              }
-            },
-            icon: const Icon(Icons.queue_music, size: 20),
+        const SizedBox(width: DesktopSpacing.sm),
+        IconButton(
+          tooltip: '随机',
+          onPressed: notifier.toggleShuffle,
+          icon: Icon(
+            Icons.shuffle,
+            size: 18,
+            color: isShuffle ? scheme.primary : scheme.onSurfaceVariant,
           ),
-          if (song != null) DownloadButton(song: song),
-          _MoreMenu(song: song),
+        ),
+        IconButton(
+          tooltip: '上一首',
+          onPressed: notifier.skipToPrevious,
+          icon: const Icon(Icons.skip_previous, size: 22),
+        ),
+        _PlayButton(
+          isPlaying: isPlaying,
+          isTransitioning: isTransitioning,
+          enabled: song != null,
+          onPressed: notifier.togglePlay,
+        ),
+        IconButton(
+          tooltip: '下一首',
+          onPressed: notifier.skipToNext,
+          icon: const Icon(Icons.skip_next, size: 22),
+        ),
+        IconButton(
+          tooltip: '循环',
+          onPressed: notifier.cycleRepeatMode,
+          icon: Icon(
+            repeatMode == RepeatMode.one ? Icons.repeat_one : Icons.repeat,
+            size: 18,
+            color: repeatMode == RepeatMode.off
+                ? scheme.onSurfaceVariant
+                : scheme.primary,
+          ),
+        ),
+        const SizedBox(width: DesktopSpacing.sm),
+        Expanded(
+          child: Row(
+            children: [
+              Text(
+                _format(shownPosition),
+                style: DesktopText.caption.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: DesktopSpacing.sm),
+              Expanded(
+                child: _buildSlider(
+                  notifier: notifier,
+                  progress: progress,
+                  duration: duration,
+                  totalMs: totalMs,
+                ),
+              ),
+              const SizedBox(width: DesktopSpacing.sm),
+              Text(
+                _format(duration),
+                style: DesktopText.caption.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              // 音量：单行播放条里必须挂在**这个** Expanded 簇里，而不是主条目的
+              // 固定组里。实测 900 dp 窗口下往固定组加 40 dp 会让整行溢出 13 dp，
+              // 而挂在簇里只会让中间的进度条短一点 —— 这是这一排唯一还有余量的地方。
+              const VolumeControlButton(iconSize: 18, compact: true),
+            ],
+          ),
+        ),
+        if (!isNarrow) ...[
           const SizedBox(width: DesktopSpacing.sm),
+          _QualityChip(quality: quality, song: song),
         ],
-      ),
+        if (song != null)
+          CommentEntryButton(
+            song: song,
+            compact: true,
+            iconSize: 19,
+            showCount: !isNarrow,
+          ),
+        IconButton(
+          tooltip: '歌词',
+          onPressed: () {
+            if (isNarrow) {
+              pushPlayerOnce(context);
+            } else {
+              ref.read(desktopPanelTabProvider.notifier).state =
+                  DesktopPanelTab.lyrics;
+            }
+          },
+          icon: const Icon(Icons.lyrics_outlined, size: 19),
+        ),
+        IconButton(
+          tooltip: '播放队列',
+          onPressed: () {
+            if (isNarrow) {
+              context.push('/queue');
+            } else {
+              ref.read(desktopPanelTabProvider.notifier).state =
+                  DesktopPanelTab.queue;
+            }
+          },
+          icon: const Icon(Icons.queue_music, size: 20),
+        ),
+        if (song != null) DownloadButton(song: song),
+        _MoreMenu(song: song),
+        const SizedBox(width: DesktopSpacing.sm),
+      ],
+    );
+  }
+
+  /// One seek implementation shared by both shapes.
+  ///
+  /// `Slider` reports a 0..1 fraction, **not** milliseconds. The bar used to
+  /// call `value.round()`, i.e. "seek to 0.5 ms", which is why releasing the
+  /// thumb restarted the track from zero. The drag also keeps its own value
+  /// until the seek resolves, otherwise the thumb snaps back for one frame.
+  Widget _buildSlider({
+    required PlayerNotifier notifier,
+    required double progress,
+    required Duration duration,
+    required double totalMs,
+  }) {
+    return Slider(
+      value: progress,
+      onChangeStart: duration.inMilliseconds <= 0
+          ? null
+          : (value) => setState(() {
+              _seeking = true;
+              _seekValue = value * totalMs;
+            }),
+      onChanged: duration.inMilliseconds <= 0
+          ? null
+          : (value) => setState(() => _seekValue = value * totalMs),
+      onChangeEnd: duration.inMilliseconds <= 0
+          ? null
+          : (value) async {
+              final target = Duration(
+                milliseconds: (value * totalMs).round(),
+              );
+              setState(() {
+                _seeking = true;
+                _seekValue = target.inMilliseconds.toDouble();
+              });
+              await notifier.seek(target);
+              if (!mounted) return;
+              setState(() => _seeking = false);
+            },
     );
   }
 
@@ -277,30 +597,66 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
   }
 }
 
-class _Cover extends StatelessWidget {
-  final Song? song;
-  final VoidCallback? onTap;
+class _TransportButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final double size;
+  final bool active;
+  final VoidCallback onPressed;
 
-  const _Cover({required this.song, this.onTap});
+  const _TransportButton({
+    required this.icon,
+    required this.tooltip,
+    required this.size,
+    required this.onPressed,
+    this.active = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: ClipRRect(
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(
+        icon,
+        size: size,
+        color: active ? scheme.primary : scheme.onSurfaceVariant,
+      ),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+}
+
+class _Cover extends StatelessWidget {
+  final Song? song;
+  final VoidCallback? onTap;
+  final double size;
+
+  const _Cover({required this.song, this.onTap, this.size = 52});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: song == null ? '' : context.l10n.desktopOpenPlayer,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: DesktopRadii.smAll,
-        child: SizedBox(
-          width: 52,
-          height: 52,
-          child: song?.coverUrl != null
-              ? DesktopNetworkImage(
-                  url: song!.coverUrl!,
-                  cacheWidth: 160,
-                  placeholder: _placeholder(scheme),
-                  error: _placeholder(scheme),
-                )
-              : _placeholder(scheme),
+        child: ClipRRect(
+          borderRadius: DesktopRadii.smAll,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: song?.coverUrl != null
+                ? DesktopNetworkImage(
+                    url: song!.coverUrl!,
+                    cacheWidth: 192,
+                    placeholder: _placeholder(scheme),
+                    error: _placeholder(scheme),
+                  )
+                : _placeholder(scheme),
+          ),
         ),
       ),
     );
@@ -319,12 +675,14 @@ class _PlayButton extends StatelessWidget {
   final bool isTransitioning;
   final bool enabled;
   final VoidCallback onPressed;
+  final double size;
 
   const _PlayButton({
     required this.isPlaying,
     required this.isTransitioning,
     required this.enabled,
     required this.onPressed,
+    this.size = 36,
   });
 
   @override
@@ -332,32 +690,35 @@ class _PlayButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: DesktopSpacing.xs),
-      child: SizedBox(
-        width: 36,
-        height: 36,
-        child: Material(
-          color: enabled ? scheme.primary : scheme.surfaceContainerHighest,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: enabled ? onPressed : null,
-            child: Center(
-              child: isTransitioning
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: scheme.onPrimary,
+      child: Tooltip(
+        message: isPlaying ? context.l10n.playerPause : context.l10n.playerPlay,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Material(
+            color: enabled ? scheme.primary : scheme.surfaceContainerHighest,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: enabled ? onPressed : null,
+              child: Center(
+                child: isTransitioning
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: scheme.onPrimary,
+                        ),
+                      )
+                    : Icon(
+                        isPlaying ? Icons.pause : Icons.play_arrow,
+                        size: size * 0.6,
+                        color: enabled
+                            ? scheme.onPrimary
+                            : scheme.onSurfaceVariant,
                       ),
-                    )
-                  : Icon(
-                      isPlaying ? Icons.pause : Icons.play_arrow,
-                      size: 22,
-                      color: enabled
-                          ? scheme.onPrimary
-                          : scheme.onSurfaceVariant,
-                    ),
+              ),
             ),
           ),
         ),
@@ -401,7 +762,7 @@ class _QualityChip extends StatelessWidget {
                 label,
                 style: DesktopText.caption.copyWith(
                   color: scheme.primary,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],

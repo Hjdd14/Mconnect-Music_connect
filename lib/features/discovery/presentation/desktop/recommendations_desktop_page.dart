@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/desktop/desktop_empty_state.dart';
-import '../../../../core/desktop/desktop_network_image.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
+import '../../../../core/desktop/desktop_song_table.dart';
+import '../../../../core/desktop/desktop_song_table_skeleton.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
-import '../../../../core/theme/platform_accent.dart';
 import '../../../../models/platform_type.dart';
 import '../../../../models/song.dart';
 import '../../../download/presentation/widgets/download_button.dart';
@@ -98,38 +98,36 @@ class _RecommendationsDesktopPageState
     List<Song> songs,
   ) {
     if (state.isLoading && state.songsByPlatform.isEmpty) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+      return const DesktopSongTableSkeleton(rows: 10);
     }
-    if (songs.isEmpty) {
-      final error = state.error;
-      return DesktopEmptyState(
-        icon: Icons.wb_sunny_outlined,
-        title: error == null ? '暂无每日推荐' : '加载失败',
-        message: error ?? '换一个平台筛选，或先去「账号与平台」登录',
-        action: error == null
-            ? null
-            : FilledButton(
-                onPressed: () => ref
-                    .read(playlistRecommendationsProvider.notifier)
-                    .loadRecommendations(),
-                child: const Text('重试'),
-              ),
+    final error = state.error;
+    if (error != null && songs.isEmpty) {
+      return DesktopInlineError(
+        message: error,
+        onRetry: () => ref
+            .read(playlistRecommendationsProvider.notifier)
+            .loadRecommendations(),
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.only(bottom: DesktopSpacing.xxxl),
-      itemCount: songs.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 2),
-      itemBuilder: (context, index) => _SongRow(
-        key: ValueKey(
-          'recommendation-row-${songs[index].platform.name}-${songs[index].id}',
-        ),
-        index: index,
-        song: songs[index],
-        onPlay: () => ref
-            .read(playerProvider.notifier)
-            .playPlaylist(songs, startIndex: index),
-      ),
+    if (songs.isEmpty) {
+      return const DesktopEmptyState(
+        icon: Icons.wb_sunny_outlined,
+        title: '暂无每日推荐',
+        message: '换一个平台筛选，或先去「账号与平台」登录',
+      );
+    }
+    // The shared table, not a hand-rolled row: the local one used a 28 px
+    // index, a 40 px cover at 8 dp, its own platform tag and no duration
+    // column, so this was the one desktop song list that did not line up with
+    // the library / search tables it sits next to.
+    return DesktopSongTable(
+      songs: songs,
+      onPlay: (index) => ref
+          .read(playerProvider.notifier)
+          .playPlaylist(songs, startIndex: index),
+      trailingBuilder: (song, index) => <Widget>[
+        DownloadButton(song: song, size: 18),
+      ],
     );
   }
 
@@ -206,113 +204,6 @@ class _FilterRow extends StatelessWidget {
           label: const Text('播放全部'),
         ),
       ],
-    );
-  }
-}
-
-class _SongRow extends StatelessWidget {
-  final int index;
-  final Song song;
-  final VoidCallback onPlay;
-
-  const _SongRow({
-    super.key,
-    required this.index,
-    required this.song,
-    required this.onPlay,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final accent = PlatformAccent.colorOf(context, song.platform);
-    return Material(
-      color: Colors.transparent,
-      borderRadius: DesktopRadii.mdAll,
-      child: InkWell(
-        onTap: onPlay,
-        borderRadius: DesktopRadii.mdAll,
-        hoverColor: scheme.onSurface.withValues(alpha: 0.05),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: DesktopSpacing.sm,
-            vertical: DesktopSpacing.xs,
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 28,
-                child: Text(
-                  (index + 1).toString(),
-                  textAlign: TextAlign.right,
-                  style: DesktopText.caption.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(width: DesktopSpacing.md),
-              ClipRRect(
-                borderRadius: DesktopRadii.smAll,
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: song.coverUrl != null
-                      ? DesktopNetworkImage(
-                          url: song.coverUrl!,
-                          cacheWidth: 96,
-                          placeholder: _coverPlaceholder(scheme),
-                          error: _coverPlaceholder(scheme),
-                        )
-                      : _coverPlaceholder(scheme),
-                ),
-              ),
-              const SizedBox(width: DesktopSpacing.md),
-              Expanded(
-                flex: 3,
-                child: Text(
-                  song.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: DesktopText.bodyStrong.copyWith(
-                    color: scheme.onSurface,
-                  ),
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  song.artistNames,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: DesktopText.body.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  borderRadius: DesktopRadii.smAll,
-                ),
-                child: Text(
-                  song.platform.displayName,
-                  style: DesktopText.caption.copyWith(color: accent),
-                ),
-              ),
-              const SizedBox(width: DesktopSpacing.sm),
-              DownloadButton(song: song, size: 18),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  static Widget _coverPlaceholder(ColorScheme scheme) {
-    return ColoredBox(
-      color: scheme.surfaceContainerHighest,
-      child: Icon(Icons.music_note, size: 18, color: scheme.onSurfaceVariant),
     );
   }
 }

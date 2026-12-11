@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,11 +5,15 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/share/share_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_radius.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/transfer/playlist_export.dart';
 import '../../../../core/transfer/transfer_format.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/inline_notice.dart';
+import '../../../../core/widgets/song_cover.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../models/platform_type.dart';
 import '../../../../models/playlist.dart';
@@ -495,6 +498,7 @@ class _PlatformPlaylistsPageState extends ConsumerState<PlatformPlaylistsPage>
             return _MyPlaylistsTab(
               state: myState,
               onRetry: () => ref.read(myPlaylistsProvider.notifier).load(),
+              onRefresh: () => ref.read(myPlaylistsProvider.notifier).load(),
               playlistRoute: _playlistRoute,
               onOpenPlaylist: _openPlaylist,
               onDeletePlaylist: _deleteMyPlaylist,
@@ -526,79 +530,89 @@ class _PlatformPlaylistsPageState extends ConsumerState<PlatformPlaylistsPage>
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Text(
-                    error,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                      fontSize: 13,
-                    ),
-                  ),
+                  // Shared notice surface instead of a bare red `Text`: this is
+                  // the same 「有旧数据 + 这次刷新失败」 situation every other page
+                  // draws with `InlineNotice`.
+                  child: InlineNotice(message: error, tone: NoticeTone.error),
                 ),
               Expanded(
-                child: AppScrollbar(
-                  builder: (controller) => ListView.builder(
-                    controller: controller,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: playlists.length,
-                    itemBuilder: (context, index) {
-                      final playlist = playlists[index];
-                      return ListTile(
-                        leading: _PlaylistCover(url: playlist.coverUrl),
-                        title: Text(
-                          playlist.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          context.l10n.librarySongCount(playlist.songCount),
-                        ),
-                        trailing: PopupMenuButton<String>(
-                          tooltip: context.l10n.libraryPlaylistActions,
-                          onSelected: (value) {
-                            switch (value) {
-                              case 'rename':
-                                _renamePlatformPlaylist(playlist);
-                                break;
-                              case 'delete':
-                                _deletePlatformPlaylist(playlist);
-                                break;
-                              case 'copyLocal':
-                                _copyPlatformPlaylistToLocal(playlist);
-                                break;
-                            }
-                          },
-                          itemBuilder: (context) {
-                            final l = context.l10n;
-                            return [
-                              PopupMenuItem(
-                                value: 'rename',
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.drive_file_rename_outline,
+                child: RefreshIndicator(
+                  onRefresh: () => ref
+                      .read(platformPlaylistsProvider.notifier)
+                      .loadPlatform(platform),
+                  child: AppScrollbar(
+                    builder: (controller) => ListView.builder(
+                      controller: controller,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: playlists.length,
+                      itemBuilder: (context, index) {
+                        final playlist = playlists[index];
+                        return ListTile(
+                          leading: _PlaylistCover(url: playlist.coverUrl),
+                          title: Text(
+                            playlist.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.title,
+                          ),
+                          subtitle: Text(
+                            context.l10n.librarySongCount(playlist.songCount),
+                            style: AppText.subtitle.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                          trailing: PopupMenuButton<String>(
+                            tooltip: context.l10n.libraryPlaylistActions,
+                            onSelected: (value) {
+                              switch (value) {
+                                case 'rename':
+                                  _renamePlatformPlaylist(playlist);
+                                  break;
+                                case 'delete':
+                                  _deletePlatformPlaylist(playlist);
+                                  break;
+                                case 'copyLocal':
+                                  _copyPlatformPlaylistToLocal(playlist);
+                                  break;
+                              }
+                            },
+                            itemBuilder: (context) {
+                              final l = context.l10n;
+                              return [
+                                PopupMenuItem(
+                                  value: 'rename',
+                                  child: ListTile(
+                                    leading: const Icon(
+                                      Icons.drive_file_rename_outline,
+                                    ),
+                                    title: Text(l.libraryRenamePlaylist),
                                   ),
-                                  title: Text(l.libraryRenamePlaylist),
                                 ),
-                              ),
-                              PopupMenuItem(
-                                value: 'copyLocal',
-                                child: ListTile(
-                                  leading: const Icon(Icons.copy_all_outlined),
-                                  title: Text(l.libraryCopyToLocal),
+                                PopupMenuItem(
+                                  value: 'copyLocal',
+                                  child: ListTile(
+                                    leading: const Icon(
+                                      Icons.copy_all_outlined,
+                                    ),
+                                    title: Text(l.libraryCopyToLocal),
+                                  ),
                                 ),
-                              ),
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: ListTile(
-                                  leading: const Icon(Icons.delete_outline),
-                                  title: Text(l.libraryDeletePlaylist),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: ListTile(
+                                    leading: const Icon(Icons.delete_outline),
+                                    title: Text(l.libraryDeletePlaylist),
+                                  ),
                                 ),
-                              ),
-                            ];
-                          },
-                        ),
-                        onTap: () => _openPlaylist(playlist),
-                      );
-                    },
+                              ];
+                            },
+                          ),
+                          onTap: () => _openPlaylist(playlist),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -615,34 +629,25 @@ class _PlaylistCover extends StatelessWidget {
 
   const _PlaylistCover({this.url});
 
+  static const double size = 48;
+
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
-      width: 48,
-      height: 48,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: const Icon(Icons.queue_music, size: 22),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: url != null && url!.isNotEmpty
-          ? CachedNetworkImage(
-              imageUrl: url!,
-              width: 48,
-              height: 48,
-              fit: BoxFit.cover,
-              memCacheWidth: 96,
-              placeholder: (_, _) => placeholder,
-              errorWidget: (_, _, _) => placeholder,
-            )
-          : placeholder,
-    );
+    // Same cover token as every other list: this was a 6 dp-clip image whose
+    // placeholder was `surfaceContainerHighest`, so an empty cover here was a
+    // different colour from the same empty cover in the search results.
+    return SongCover(url: url, size: size, radius: AppRadius.sm);
   }
 }
 
 class _MyPlaylistsTab extends StatelessWidget {
   final MyPlaylistsState state;
   final VoidCallback onRetry;
+
+  /// Pull-to-refresh for this tab. Separate from [onRetry] because
+  /// `RefreshIndicator` waits on the future (the spinner stays until the reload
+  /// finishes) while a tap-retry is fire-and-forget.
+  final Future<void> Function() onRefresh;
   final String Function(Playlist playlist) playlistRoute;
   final void Function(Playlist playlist) onOpenPlaylist;
   final void Function(Playlist playlist) onDeletePlaylist;
@@ -651,6 +656,7 @@ class _MyPlaylistsTab extends StatelessWidget {
   const _MyPlaylistsTab({
     required this.state,
     required this.onRetry,
+    required this.onRefresh,
     required this.playlistRoute,
     required this.onOpenPlaylist,
     required this.onDeletePlaylist,
@@ -681,59 +687,65 @@ class _MyPlaylistsTab extends StatelessWidget {
         if (state.error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text(
-              state.error!,
-              style: TextStyle(color: cs.error, fontSize: 13),
-            ),
+            child: InlineNotice(message: state.error!, tone: NoticeTone.error),
           ),
         Expanded(
-          child: AppScrollbar(
-            builder: (controller) => ListView.builder(
-              controller: controller,
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: state.playlists.length,
-              itemBuilder: (context, index) {
-                final playlist = state.playlists[index];
-                return ListTile(
-                  leading: const _PlaylistCover(),
-                  title: Text(
-                    playlist.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(l.librarySongCount(playlist.songCount)),
-                  trailing: PopupMenuButton<String>(
-                    tooltip: l.libraryPlaylistActions,
-                    onSelected: (value) {
-                      switch (value) {
-                        case 'export':
-                          onExportPlaylist(playlist);
-                          break;
-                        case 'delete':
-                          onDeletePlaylist(playlist);
-                          break;
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: 'export',
-                        child: ListTile(
-                          leading: const Icon(Icons.ios_share),
-                          title: Text(l.libraryExportPlaylist),
-                        ),
+          child: RefreshIndicator(
+            onRefresh: onRefresh,
+            child: AppScrollbar(
+              builder: (controller) => ListView.builder(
+                controller: controller,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                itemCount: state.playlists.length,
+                itemBuilder: (context, index) {
+                  final playlist = state.playlists[index];
+                  return ListTile(
+                    leading: const _PlaylistCover(),
+                    title: Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.title,
+                    ),
+                    subtitle: Text(
+                      l.librarySongCount(playlist.songCount),
+                      style: AppText.subtitle.copyWith(
+                        color: cs.onSurfaceVariant,
                       ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: ListTile(
-                          leading: const Icon(Icons.delete_outline),
-                          title: Text(l.libraryDeletePlaylist),
+                    ),
+                    trailing: PopupMenuButton<String>(
+                      tooltip: l.libraryPlaylistActions,
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'export':
+                            onExportPlaylist(playlist);
+                            break;
+                          case 'delete':
+                            onDeletePlaylist(playlist);
+                            break;
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'export',
+                          child: ListTile(
+                            leading: const Icon(Icons.ios_share),
+                            title: Text(l.libraryExportPlaylist),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  onTap: () => onOpenPlaylist(playlist),
-                );
-              },
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            leading: const Icon(Icons.delete_outline),
+                            title: Text(l.libraryDeletePlaylist),
+                          ),
+                        ),
+                      ],
+                    ),
+                    onTap: () => onOpenPlaylist(playlist),
+                  );
+                },
+              ),
             ),
           ),
         ),

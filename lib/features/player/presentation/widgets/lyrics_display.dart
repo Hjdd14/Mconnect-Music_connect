@@ -488,6 +488,59 @@ class _LyricsSourceBadge extends StatelessWidget {
   }
 }
 
+/// Played-character count for a line's translation.
+///
+/// The original and its translation do not have the same length (an English
+/// line against its Chinese rendering is often 2–3× shorter), so passing the
+/// original's raw count would run past the end of the shorter string and light
+/// the whole translation up early. What the two lines share is the *fraction*
+/// played, not the character index.
+///
+/// An empty original (a blank line that only carries a translation) has no
+/// progress of its own and therefore reports 0 — the translation is then either
+/// fully dim or, once the line is fully sung, fully lit by the 末字保满 rule of
+/// the caller.
+int translationPlayedCharacters({
+  required int playedCharacters,
+  required int sourceLength,
+  required int translationLength,
+}) {
+  if (sourceLength <= 0 || translationLength <= 0) return 0;
+  final scaled = (playedCharacters / sourceLength * translationLength).round();
+  return scaled.clamp(0, translationLength);
+}
+
+/// Forwards a [ValueListenable] while scaling its value.
+///
+/// The per-frame ticker publishes the *original's* played count, which the
+/// translation cannot use directly. Forwarding the listeners unchanged keeps the
+/// one-rebuild-per-frame behaviour (the whole point of the shared listenable),
+/// while [value] applies the same fraction mapping as [translationPlayedCharacters].
+class _ScaledPlayedCharacters implements ValueListenable<int> {
+  const _ScaledPlayedCharacters({
+    required this.source,
+    required this.sourceLength,
+    required this.translationLength,
+  });
+
+  final ValueListenable<int> source;
+  final int sourceLength;
+  final int translationLength;
+
+  @override
+  int get value => translationPlayedCharacters(
+    playedCharacters: source.value,
+    sourceLength: sourceLength,
+    translationLength: translationLength,
+  );
+
+  @override
+  void addListener(VoidCallback listener) => source.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => source.removeListener(listener);
+}
+
 class _PlainLyricsLine extends StatelessWidget {
   final LyricsLine line;
   final bool isCurrentLine;
@@ -542,19 +595,52 @@ class _PlainLyricsLine extends StatelessWidget {
             if (line.hasTranslation)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  line.translation!,
-                  key: line.text.trim().isEmpty ? primaryKey : null,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    // 默认 = 改动前的 14 / 12。
-                    fontSize: typography.translationSize(
-                      current: isCurrentLine,
-                    ),
-                    color: colors.outline,
-                    height: typography.translationLineHeight,
-                  ),
-                ),
+                child: isCurrentLine
+                    // The current line's translation sweeps with the same
+                    // fraction as the line above it; every other line stays a
+                    // single flat colour (an unplayed line has nothing to
+                    // sweep). Sizes/spacing are re-pinned here so the shared
+                    // widget only has to supply the colours.
+                    ? DefaultTextStyle.merge(
+                        style: TextStyle(
+                          // 默认 = 改动前的 14 / 12。
+                          fontSize: typography.translationSize(current: true),
+                          height: typography.translationLineHeight,
+                        ),
+                        child: PlayedLyricsText(
+                          text: line.translation!,
+                          playedCharacters: translationPlayedCharacters(
+                            playedCharacters: playedCharacters,
+                            sourceLength: line.text.length,
+                            translationLength: line.translation!.length,
+                          ),
+                          progressListenable: progressListenable == null
+                              ? null
+                              : _ScaledPlayedCharacters(
+                                  source: progressListenable!,
+                                  sourceLength: line.text.length,
+                                  translationLength: line.translation!.length,
+                                ),
+                          playedColor: colors.primary,
+                          baseColor: colors.outline,
+                          primaryKey: line.text.trim().isEmpty
+                              ? primaryKey
+                              : null,
+                        ),
+                      )
+                    : Text(
+                        line.translation!,
+                        key: line.text.trim().isEmpty ? primaryKey : null,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          // 默认 = 改动前的 14 / 12。
+                          fontSize: typography.translationSize(
+                            current: isCurrentLine,
+                          ),
+                          color: colors.outline,
+                          height: typography.translationLineHeight,
+                        ),
+                      ),
               ),
           ],
         ),

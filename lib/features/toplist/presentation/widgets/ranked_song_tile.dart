@@ -1,8 +1,11 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/share/song_actions.dart';
+import '../../../../core/theme/app_radius.dart';
+import '../../../../core/theme/app_text.dart';
+import '../../../../core/widgets/song_cover.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../models/song.dart';
 import '../../../../models/toplist.dart';
 import '../../../download/presentation/widgets/download_button.dart';
@@ -36,15 +39,16 @@ class RankedSongTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
-    return ListTile(
-      onTap: onTap,
-      onLongPress: () => showSongActionsMenu(context, ref, song: song),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-      // 名次在左、封面紧随其后。榜单行以前只有那个数字方块，300 首全是
-      // "只有名次没有封面"——数据层本来就有封面（网易云 al.picUrl / QQ
-      // albummid / 酷狗 trans_param.union_cover），只是这一行没画。
-      leading: Row(
+    // 行交给共享 SongRow（边距、点击/长按、标题与副标题字阶、封面占位），
+    // 这一行只保留榜单特有的东西：名次块 + 涨跌角标。
+    //
+    // 名次在左、封面紧随其后。榜单行以前只有那个数字方块，300 首全是
+    // "只有名次没有封面"——数据层本来就有封面（网易云 al.picUrl / QQ
+    // albummid / 酷狗 trans_param.union_cover），只是这一行没画。名次块和
+    // 封面合成一个 leadingCover 传进去，所以 "名次在左" 的次序不变。
+    return SongRow(
+      song: song,
+      leadingCover: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _RankBadge(rank: ranked.rank, accent: accent),
@@ -52,32 +56,19 @@ class RankedSongTile extends ConsumerWidget {
           _ChartCover(song: song, accent: accent),
         ],
       ),
-      title: Text(
-        song.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15),
-      ),
-      subtitle: Text(
-        song.album?.name != null && song.album!.name.isNotEmpty
-            ? '${song.artistNames} · ${song.album!.name}'
-            : song.artistNames,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: cs.outline, fontSize: 12),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          RankMovementBadge(
-            rankChange: ranked.rankChange,
-            isNew: ranked.isNew,
-            rankValue: ranked.rankValue,
-          ),
-          const SizedBox(width: 4),
-          DownloadButton(song: song, size: 22),
-        ],
-      ),
+      // 专辑名单独一行（SongRow 的 secondaryLabel），副标题仍是歌手。
+      secondaryLabel: song.album?.name,
+      trailing: [
+        RankMovementBadge(
+          rankChange: ranked.rankChange,
+          isNew: ranked.isNew,
+          rankValue: ranked.rankValue,
+        ),
+        const SizedBox(width: 4),
+        DownloadButton(song: song, size: 22),
+      ],
+      onTap: onTap,
+      onLongPress: () => showSongActionsMenu(context, ref, song: song),
     );
   }
 }
@@ -91,35 +82,32 @@ class _RankBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isTop = rank <= 3;
+    final cs = Theme.of(context).colorScheme;
     return Container(
       // 34 (not 38): the cover needs the room, and 3-digit ranks still fit.
       width: 34,
       height: 34,
       decoration: BoxDecoration(
-        color: isTop
-            ? accent.withValues(alpha: 0.16)
-            : Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(6),
+        color: isTop ? accent.withValues(alpha: 0.16) : cs.surfaceContainerHighest,
+        borderRadius: AppRadius.xsAll,
       ),
       alignment: Alignment.center,
       child: Text(
         '$rank',
-        style: TextStyle(
-          color: isTop
-              ? accent
-              : Theme.of(context).colorScheme.onSurfaceVariant,
-          fontWeight: isTop ? FontWeight.bold : FontWeight.w500,
-          fontSize: 13,
+        style: AppText.subtitle.copyWith(
+          color: isTop ? accent : cs.onSurfaceVariant,
+          fontWeight: isTop ? FontWeight.w700 : FontWeight.w500,
         ),
       ),
     );
   }
 }
 
-/// 榜单行的封面：46×46、圆角 6，固定尺寸的占位保证滚动时不跳动。
+/// 榜单行的封面：46×46、圆角走 AppRadius.xs，固定尺寸保证滚动时不跳动。
 ///
-/// 三平台的封面来源不同（网易云 `al.picUrl`、QQ `albummid`、酷狗
-/// `trans_param.union_cover`），所以这里只认 `Song.coverUrl`，缺图就落到占位。
+/// 三平台的封面来源不同（网易云 al.picUrl、QQ albummid、酷狗
+/// trans_param.union_cover），所以这里只认 Song.coverUrl；缺图与加载失败都落到
+/// SongCover 的 accent@12% 占位 —— 和其它歌曲行是同一份实现，不再各画一套。
 class _ChartCover extends StatelessWidget {
   const _ChartCover({required this.song, required this.accent});
 
@@ -130,38 +118,22 @@ class _ChartCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
-      width: _size,
-      height: _size,
-      color: accent.withValues(alpha: 0.12),
-      alignment: Alignment.center,
-      child: Icon(Icons.music_note, size: 18, color: accent),
-    );
-    final url = song.coverUrl;
-    return ClipRRect(
+    // The key stays on the cover so "rank left, cover right" and the fixed
+    // 46×46 box remain assertable (see ranked_song_tile_cover_test.dart).
+    return SongCover(
       key: const ValueKey('ranked-song-cover'),
-      borderRadius: BorderRadius.circular(6),
-      child: url == null || url.isEmpty
-          ? placeholder
-          : CachedNetworkImage(
-              imageUrl: url,
-              width: _size,
-              height: _size,
-              // 46 logical pixels at 2x: enough for the row, quarter of the
-              // memory a full-size cover would take on a 300-row chart.
-              memCacheWidth: 96,
-              fit: BoxFit.cover,
-              placeholder: (_, _) => placeholder,
-              errorWidget: (_, _, _) => placeholder,
-            ),
+      url: song.coverUrl,
+      size: _size,
+      radius: AppRadius.xs,
+      accent: accent,
     );
   }
 }
 
 /// 涨跌箭头: 正数上升（绿）、负数下降（红）、0 持平（横线）、新上榜（新）.
 ///
-/// `null` movement means the platform did not report a previous position (QQ's
-/// score-ordered charts, 网易云/酷狗); a raw `rankValue` such as `11%` is shown
+/// null movement means the platform did not report a previous position (QQ's
+/// score-ordered charts, 网易云/酷狗); a raw rankValue such as 11% is shown
 /// instead of inventing an arrow.
 class RankMovementBadge extends StatelessWidget {
   const RankMovementBadge({
@@ -175,13 +147,20 @@ class RankMovementBadge extends StatelessWidget {
   final bool? isNew;
   final String? rankValue;
 
+  /// Up / down colours. Both are fixed brand-ish green/red because a chart
+  /// arrow must read the same in either theme (a theme-derived pair flips
+  /// meaning between light and dark).
+  static const Color _up = Color(0xFF2E9E5B);
+  static const Color _down = Color(0xFFD9534F);
+
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     if (isNew == true) {
-      return _Badge(
+      return const _Badge(
         text: '新',
-        color: const Color(0xFF2E9E5B),
-        background: const Color(0x1A2E9E5B),
+        color: _up,
+        background: Color(0x1A2E9E5B),
       );
     }
 
@@ -193,44 +172,30 @@ class RankMovementBadge extends StatelessWidget {
       }
       return Text(
         value,
-        style: TextStyle(
-          fontSize: 11,
-          color: Theme.of(context).colorScheme.outline,
-        ),
+        style: AppText.label.copyWith(color: cs.onSurfaceVariant),
       );
     }
     if (change == 0) {
       return Text(
         '—',
-        style: TextStyle(
-          fontSize: 12,
-          color: Theme.of(context).colorScheme.outline,
-        ),
+        style: AppText.caption.copyWith(color: cs.onSurfaceVariant),
       );
     }
 
     final up = change > 0;
-    final color = up ? const Color(0xFF2E9E5B) : const Color(0xFFD9534F);
+    final color = up ? _up : _down;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          up ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-          color: color,
-          size: 20,
-        ),
-        Text('${change.abs()}', style: TextStyle(fontSize: 11, color: color)),
+        Icon(up ? Icons.arrow_drop_up : Icons.arrow_drop_down, color: color, size: 20),
+        Text('${change.abs()}', style: AppText.label.copyWith(color: color)),
       ],
     );
   }
 }
 
 class _Badge extends StatelessWidget {
-  const _Badge({
-    required this.text,
-    required this.color,
-    required this.background,
-  });
+  const _Badge({required this.text, required this.color, required this.background});
 
   final String text;
   final Color color;
@@ -240,17 +205,10 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(4),
-      ),
+      decoration: BoxDecoration(color: background, borderRadius: AppRadius.xsAll),
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: 10,
-          color: color,
-          fontWeight: FontWeight.w600,
-        ),
+        style: AppText.label.copyWith(color: color, fontWeight: FontWeight.w700),
       ),
     );
   }

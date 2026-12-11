@@ -106,6 +106,16 @@ class FloatingGlassNavBar extends StatelessWidget {
   /// Key on the opaque/degraded branch.
   static const Key opaqueKey = Key('floating-glass-nav-bar-opaque');
 
+  /// Key on the glass branch's 1 dp stroke.
+  ///
+  /// The stroke lives in a [DecoratedBox] with [DecorationPosition.foreground]:
+  /// painted behind the glass it would be dimmed by the refraction until it
+  /// disappeared, which is why it cannot simply be part of the shadow box.
+  static const Key glassStrokeKey = Key('floating-glass-nav-bar-glass-stroke');
+
+  /// Key on the glass branch's drop shadow.
+  static const Key glassShadowKey = Key('floating-glass-nav-bar-glass-shadow');
+
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
 
@@ -135,10 +145,23 @@ class FloatingGlassNavBar extends StatelessWidget {
   /// of* the capsule: reserving [obstructionHeight] instead would also reserve
   /// the decorative [bottomMargin], which nothing occupies, leaving a visible
   /// gap between the capsule and whatever sits above it.
-  static double barHeight(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
-    return minBarHeight * scale;
-  }
+  static double barHeight(BuildContext context) =>
+      minBarHeight * _labelScale(MediaQuery.textScalerOf(context));
+
+  /// The bar's growth factor, measured on the size it actually renders text at.
+  ///
+  /// This used to be [TextScaler.scale] applied to a 1 dp span — a stand-in for
+  /// "the scale factor" that stopped being one in Android 14, where the user's
+  /// text scale is non-linear: the scaler maps 11 dp and 40 dp by *different*
+  /// factors, so scaling 1 dp reported ~1.0 even at the accessibility sizes. The
+  /// bar stayed 52 dp while its label grew, and the label was clipped. Deriving
+  /// the factor from [labelFontSize] keeps the reserved height honest.
+  ///
+  /// Clamped to 1.0–2.0: below 1.0 the bar must not shrink (the cell is already
+  /// at the 48 dp touch minimum), and above 2.0 there is nothing left to grow
+  /// into — the label would take the whole screen.
+  static double _labelScale(TextScaler textScaler) =>
+      (textScaler.scale(labelFontSize) / labelFontSize).clamp(1.0, 2.0);
 
   /// Total space the bar occupies at the bottom of a page, safe-area inset
   /// included. Used when content must clear the whole capsule *including* its
@@ -154,15 +177,17 @@ class FloatingGlassNavBar extends StatelessWidget {
     // 硬约束 10: read the two MediaQuery facets actually needed instead of
     // `MediaQuery.of`, which would subscribe this bar to inset / orientation
     // changes it does not care about.
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final hasBottomInset = MediaQuery.viewPaddingOf(context).bottom > 0;
 
     // Grow the capsule with the text scale so the single-line label always
-    // fits — the glass path renders labels with `maxLines: 1`, so a fixed
-    // height would truncate rather than overflow.
-    final scale = textScale.clamp(1.0, 2.0);
-    final height = minBarHeight * scale;
-    final icon = iconSize * scale;
+    // fits — the glass path renders labels with maxLines: 1, so a fixed height
+    // would truncate rather than overflow.
+    //
+    // Both the height here and [barHeight] go through [_labelScale], so a caller
+    // reserving space above the bar and the bar itself can never disagree.
+    final labelScale = _labelScale(MediaQuery.textScalerOf(context));
+    final height = minBarHeight * labelScale;
+    final icon = iconSize * labelScale;
     final radius = barRadius;
 
     final resolvedBottomMargin = hasBottomInset
@@ -199,49 +224,87 @@ class FloatingGlassNavBar extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final destinations = _destinationsOf(context.l10n);
 
+    // Unselected is 72% of onSurface rather than onSurfaceVariant. The variant
+    // colour is roughly 60% of onSurface, and a light wallpaper behind the glass
+    // is a light backdrop: at 11 dp the unselected glyphs and labels dropped
+    // below a readable contrast there. 72% keeps them clearly subordinate to the
+    // selected tab without letting them vanish on a bright patch.
+    final unselectedColor = colorScheme.onSurface.withValues(alpha: 0.72);
+
     return SizedBox(
       key: glassKey,
       height: height,
-      child: GlassTabBar.bottom(
-        // The public constructors assert `selectedIndex` is in range; a stale
-        // index from a hot-reload or a shorter destination list would crash the
-        // whole shell, so clamp instead of trusting the caller.
-        selectedIndex: selectedIndex.clamp(0, destinations.length - 1),
-        onTabSelected: onDestinationSelected,
-        tabs: [
-          for (final destination in destinations)
-            GlassTab(icon: Icon(destination.icon), label: destination.label),
-        ],
-        // 硬约束 (task-4 交付物 4): pass quality explicitly. Keeping the
-        // parameter null would let `resolveQuality` fall back to `premium` for
-        // this widget class, and an explicit value also has to clear the
-        // `GlassAdaptiveScope` ceiling — so pinning it here is deliberate.
-        //
-        // ⚠️ COUPLING — do not change these two to `GlassQuality.minimal`
-        // without updating the tests. At `standard` the package renders through
-        // `LightweightLiquidGlass`, which pushes a raw `BackdropFilterLayer`
-        // (not the `BackdropFilter` widget). At `minimal` it switches to
-        // `_FrostedFallback`, which DOES use a real `BackdropFilter` widget, so
-        // these two assertions would start failing:
-        //   - test/app_bottom_nav_bar_test.dart:80  (findsNothing)
-        //   - test/floating_glass_nav_bar_test.dart:311 (findsNothing)
-        // The failure would look like a nav-bar regression even though the
-        // cause is the quality enum, so the relationship is recorded here.
-        quality: GlassQuality.standard,
-        backgroundQuality: GlassQuality.standard,
-        barHeight: height,
-        barBorderRadius: radius,
-        iconSize: icon,
-        labelFontSize: labelFontSize,
-        horizontalPadding: innerPadding,
-        verticalPadding: 0,
-        spacing: innerPadding,
-        tabPadding: EdgeInsets.zero,
-        // The four localised labels are the destinations; a glow disc per tab
-        // adds colour noise the Miuix chrome does not use.
-        selectedIconColor: colorScheme.onSecondaryContainer,
-        unselectedIconColor: colorScheme.onSurfaceVariant,
-        indicatorColor: colorScheme.secondaryContainer,
+      child: DecoratedBox(
+        key: glassShadowKey,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          // Same shadow as the opaque branch below: the two paths must read as
+          // the same object, one of them merely translucent.
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1A000000),
+              blurRadius: 12,
+              spreadRadius: 0,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: DecoratedBox(
+          key: glassStrokeKey,
+          // Foreground, not background: the glass is translucent, so a stroke
+          // painted *behind* it is dimmed by the refraction until it reads as a
+          // dirty edge rather than a line. Matches the opaque branch's 1 dp
+          // outlineVariant stroke.
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: colorScheme.outlineVariant, width: 1),
+          ),
+          child: GlassTabBar.bottom(
+            // The public constructors assert `selectedIndex` is in range; a stale
+            // index from a hot-reload or a shorter destination list would crash the
+            // whole shell, so clamp instead of trusting the caller.
+            selectedIndex: selectedIndex.clamp(0, destinations.length - 1),
+            onTabSelected: onDestinationSelected,
+            tabs: [
+              for (final destination in destinations)
+                GlassTab(
+                  icon: Icon(destination.icon),
+                  label: destination.label,
+                ),
+            ],
+            // 硬约束 (task-4 交付物 4): pass quality explicitly. Keeping the
+            // parameter null would let `resolveQuality` fall back to `premium` for
+            // this widget class, and an explicit value also has to clear the
+            // `GlassAdaptiveScope` ceiling — so pinning it here is deliberate.
+            //
+            // ⚠️ COUPLING — do not change these two to `GlassQuality.minimal`
+            // without updating the tests. At `standard` the package renders through
+            // `LightweightLiquidGlass`, which pushes a raw `BackdropFilterLayer`
+            // (not the `BackdropFilter` widget). At `minimal` it switches to
+            // `_FrostedFallback`, which DOES use a real `BackdropFilter` widget, so
+            // these two assertions would start failing:
+            //   - test/app_bottom_nav_bar_test.dart:80  (findsNothing)
+            //   - test/floating_glass_nav_bar_test.dart:311 (findsNothing)
+            // The failure would look like a nav-bar regression even though the
+            // cause is the quality enum, so the relationship is recorded here.
+            quality: GlassQuality.standard,
+            backgroundQuality: GlassQuality.standard,
+            barHeight: height,
+            barBorderRadius: radius,
+            iconSize: icon,
+            labelFontSize: labelFontSize,
+            horizontalPadding: innerPadding,
+            verticalPadding: 0,
+            spacing: innerPadding,
+            tabPadding: EdgeInsets.zero,
+            // The four localised labels are the destinations; a glow disc per tab
+            // adds colour noise the Miuix chrome does not use.
+            selectedIconColor: colorScheme.onSecondaryContainer,
+            unselectedIconColor: unselectedColor,
+            indicatorColor: colorScheme.secondaryContainer,
+          ),
+        ),
       ),
     );
   }
@@ -328,9 +391,11 @@ class _OpaqueDestination extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    // Same 72% as the glass branch: the two paths must not drift apart, and
+    // onSurfaceVariant is too faint at 11 dp on a light surface.
     final foreground = selected
         ? colorScheme.onSecondaryContainer
-        : colorScheme.onSurfaceVariant;
+        : colorScheme.onSurface.withValues(alpha: 0.72);
 
     return Semantics(
       button: true,

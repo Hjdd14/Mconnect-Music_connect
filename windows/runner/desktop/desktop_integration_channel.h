@@ -118,6 +118,16 @@ class DesktopIntegrationChannel {
 
   void ApplyExecutionState();
 
+  // Applies the Windows 11 system backdrop (Mica / Acrylic) and the immersive
+  // dark-mode frame attribute to the main window.
+  //
+  // Answers false instead of throwing when the OS refuses: the backdrop
+  // attribute (DWMWA_SYSTEMBACKDROP_TYPE = 38) only exists from Windows 11
+  // 22H2, and Windows 10 - as well as Windows 11 21H2 - answer E_INVALIDARG.
+  // Dart then keeps painting its own ambient background, which is why a failure
+  // here must be an ordinary false rather than an exception.
+  bool ApplyBackdrop(const std::string& mode, bool dark);
+
   void EmitEvent(const std::string& name, flutter::EncodableMap arguments);
   void EmitTrayCommand(const std::string& action);
   void DeliverSmtcRequest(int action, int64_t position_ms);

@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
-
-import '../../../../core/share/song_actions.dart';
-import '../../../../core/theme/platform_accent.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/share/song_actions.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../models/song.dart';
-import '../../../../models/platform_type.dart';
 import '../../../download/domain/entities/download_task.dart';
 import '../../../download/presentation/providers/download_provider.dart';
 import '../../../player/presentation/providers/player_provider.dart';
@@ -20,9 +18,6 @@ import '../providers/likes_provider.dart';
 
 class HistoryPage extends ConsumerWidget {
   const HistoryPage({super.key});
-
-  Color _platformColor(PlatformType platform) =>
-      PlatformAccent.neutralColorOf(platform);
 
   // 这两个 helper 没有自己的 context，所以把 l10n 实例当参数传进来
   // （比在方法里再取一次 context 更明确，也便于将来单测）。
@@ -95,7 +90,16 @@ class HistoryPage extends ConsumerWidget {
     final now = DateTime.now();
     final l = context.l10n;
     final songs = state.entries.map((entry) => entry.song).toList();
-    String? lastDateLabel;
+    // Precomputed, not accumulated inside `itemBuilder`.
+    //
+    // The builder is called lazily and out of order (scrolling back up does not
+    // restart at 0), so a `lastDateLabel` closure variable kept the *last built*
+    // label and the "今天/昨天" headers silently disappeared after scrolling
+    // down and back. Comparing against the previous row's precomputed label is
+    // order-independent.
+    final dateLabels = state.entries
+        .map((entry) => _getDateLabel(l, entry.listenedAt, now))
+        .toList(growable: false);
 
     return AppScrollbar(
       builder: (controller) => ListView.builder(
@@ -104,19 +108,19 @@ class HistoryPage extends ConsumerWidget {
         itemCount: state.entries.length,
         itemBuilder: (context, index) {
           final entry = state.entries[index];
-          final dateLabel = _getDateLabel(l, entry.listenedAt, now);
+          final dateLabel = dateLabels[index];
 
           Widget? dateHeader;
-          if (dateLabel != lastDateLabel) {
-            lastDateLabel = dateLabel;
+          if (index == 0 || dateLabel != dateLabels[index - 1]) {
+            // 日期分组头用的是 groupLabel 字阶（13/w700）+ onSurfaceVariant：
+            // 它是"块上方的小组标签"，不是章节标题，所以不套 SectionHeader 的
+            // 16/w700 —— 那种字重会把每一行日期都读成一个新章节。
             dateHeader = Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Text(
                 dateLabel,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Theme.of(context).colorScheme.outline,
-                  fontWeight: FontWeight.w500,
+                style: AppText.groupLabel.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
             );
@@ -126,11 +130,13 @@ class HistoryPage extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ?dateHeader,
-              _HistoryTile(
+              // 行交给共享 SongRow：封面、平台角标、标题/副标题都是它的参数，
+              // "听了多久" 走 secondaryLabel（组件专门为这一行留的第二副标题）。
+              SongRow(
                 song: entry.song,
-                time: entry.listenedAt,
-                platformColor: _platformColor(entry.song.platform),
-                timeAgo: _formatDuration(
+                coverSize: 40,
+                showPlatformBadge: true,
+                secondaryLabel: _formatDuration(
                   context.l10n,
                   now.difference(entry.listenedAt),
                 ),
@@ -172,65 +178,6 @@ class HistoryPage extends ConsumerWidget {
     // 日期模式本身也是文案（zh 是 `MM月dd日`、en 是 `MMM d`），所以它同样来自
     // ARB：否则 en 用户会看到 `10月06日`。
     return DateFormat(l.commonMonthDayPattern).format(date);
-  }
-}
-
-class _HistoryTile extends StatelessWidget {
-  final Song song;
-  final DateTime time;
-  final Color platformColor;
-  final String timeAgo;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  const _HistoryTile({
-    required this.song,
-    required this.time,
-    required this.platformColor,
-    required this.timeAgo,
-    required this.onTap,
-    required this.onLongPress,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: platformColor.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Center(
-          child: Text(
-            song.platform.displayName.substring(0, 1),
-            style: TextStyle(
-              color: platformColor,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
-          ),
-        ),
-      ),
-      title: Text(
-        song.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15),
-      ),
-      subtitle: Text(
-        song.artistNames.isEmpty ? timeAgo : '${song.artistNames} · $timeAgo',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: Theme.of(context).colorScheme.outline,
-          fontSize: 13,
-        ),
-      ),
-      onTap: onTap,
-      onLongPress: onLongPress,
-    );
   }
 }
 

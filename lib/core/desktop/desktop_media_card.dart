@@ -61,8 +61,14 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
         onExit: (_) => setState(() => _hovered = false),
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
-          onTap: widget.onTap,
-          onDoubleTap: widget.onPlay,
+          // One gesture, not two. Binding `onDoubleTap` as well made every
+          // single click wait for the 300 ms double-tap window, and a real
+          // double click fired the play callback twice (restarting the track).
+          //
+          // A click keeps its intended meaning (open the album / playlist); the
+          // play affordance is the hover bubble that already exists below, so no
+          // capability is lost by dropping the double-click route.
+          onTap: widget.onTap ?? widget.onPlay,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

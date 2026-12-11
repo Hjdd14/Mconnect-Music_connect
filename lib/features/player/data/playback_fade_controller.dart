@@ -144,8 +144,15 @@ extension PlayerFadeAndVolumeOps on PlayerNotifier {
     unawaited(_safeSeek(start).whenComplete(() => _isSeekingAbLoop = false));
   }
 
+  /// Writes [volume] — a **fade envelope** level, 0..1 — to the controller.
+  ///
+  /// The envelope is not what the user hears: [_applyUserVolume] multiplies it by
+  /// the user's level (and returns 0 while muted) right here, so this single line
+  /// is why every caller — fade ramps, the volume watchdog, the sleep-timer fade,
+  /// restore-after-recreate — respects the user volume and mute without knowing
+  /// they exist.
   Future<void> _safeSetVolume(double volume) async {
-    final target = volume.clamp(0.0, 1.0);
+    final target = _applyUserVolume(volume);
     try {
       await _ensureAudioController()
           .setVolume(target)

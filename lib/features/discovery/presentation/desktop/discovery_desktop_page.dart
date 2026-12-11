@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/desktop/desktop_empty_state.dart';
 import '../../../../core/desktop/desktop_media_card.dart';
+import '../../../../core/desktop/desktop_network_image.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
+import '../../../../core/desktop/desktop_song_table_skeleton.dart';
 import '../../../../core/desktop/desktop_section_header.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
 import '../../../../core/theme/platform_accent.dart';
@@ -139,7 +141,7 @@ class _DiscoveryDesktopPageState extends ConsumerState<DiscoveryDesktopPage> {
             const SizedBox(
               key: ValueKey('discovery-recommendations-loading'),
               height: 240,
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              child: DesktopSongTableSkeleton(rows: 4, showHeader: false),
             )
           else if (songs.isEmpty)
             const SizedBox(
@@ -489,10 +491,15 @@ class _HeroCover extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: song.coverUrl != null
-            ? Image.network(
-                song.coverUrl!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _coverPlaceholder(scheme),
+            // 128 dp is the rendered size; decoding the original bitmap here
+            // (the old `Image.network`) meant a 1000 px cover was decoded to be
+            // shown at 128 px, and it bypassed the desktop image path that pins
+            // `cacheWidth` on purpose.
+            ? DesktopNetworkImage(
+                url: song.coverUrl!,
+                cacheWidth: 320,
+                placeholder: _coverPlaceholder(scheme),
+                error: _coverPlaceholder(scheme),
               )
             : _coverPlaceholder(scheme),
       ),
@@ -517,7 +524,7 @@ class _ToplistRow extends StatelessWidget {
     if (state.isLoading && state.toplistsByPlatform.isEmpty) {
       return const SizedBox(
         height: 120,
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        child: DesktopSongTableSkeleton(rows: 2, showHeader: false),
       );
     }
     final platforms = state.toplistsByPlatform.keys.toList();
@@ -643,7 +650,7 @@ class _NewSongsRow extends StatelessWidget {
     if (state.isLoading && state.songsByPlatform.isEmpty) {
       return const SizedBox(
         height: 220,
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        child: DesktopSongTableSkeleton(rows: 4, showHeader: false),
       );
     }
     final songs = <Song>[];
@@ -701,7 +708,7 @@ class _PlatformBadge extends StatelessWidget {
         style: DesktopText.caption.copyWith(
           color: accent,
           fontSize: 10,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

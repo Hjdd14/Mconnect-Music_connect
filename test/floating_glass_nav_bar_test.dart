@@ -358,6 +358,45 @@ void main() {
       expect(color.a, 1.0);
     });
 
+    testWidgets('the unselected colour is onSurface at 72%, not the variant', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          FloatingGlassNavBar(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            glassOverride: false,
+          ),
+        ),
+      );
+
+      final scheme = Theme.of(tester.element(find.byIcon(Icons.search)))
+          .colorScheme;
+      // onSurfaceVariant is roughly 60% of onSurface and disappears on the light
+      // patches of a wallpaper; 72% keeps the unselected tab subordinate to the
+      // selected one without losing it.
+      final expectedUnselected = scheme.onSurface.withValues(alpha: 0.72);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.explore)).color,
+        expectedUnselected,
+      );
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.explore)).color,
+        isNot(scheme.onSurfaceVariant),
+      );
+      // The label carries the same colour as its glyph, not a different one.
+      expect(
+        tester.widget<Text>(find.text('发现')).style?.color,
+        expectedUnselected,
+      );
+      // ...and the selected tab keeps its own fill-foreground pairing.
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.search)).color,
+        scheme.onSecondaryContainer,
+      );
+    });
+
     test('only Windows is excluded from the glass path', () {
       expect(FloatingGlassNavBar.useGlassFor(AppPlatform.windows), isFalse);
       for (final platform in const [
@@ -460,6 +499,80 @@ void main() {
       expect(bar.backgroundQuality, GlassQuality.standard);
     });
 
+    testWidgets('the glass surface carries the same stroke and shadow', (
+      tester,
+    ) async {
+      PlatformUtils.setDebugOverride(AppPlatform.android);
+
+      await tester.pumpWidget(
+        host(
+          FloatingGlassNavBar(selectedIndex: 0, onDestinationSelected: (_) {}),
+        ),
+      );
+      await tester.pump();
+
+      final scheme = Theme.of(tester.element(find.byType(GlassTabBar)))
+          .colorScheme;
+
+      // 1 dp outlineVariant stroke, the same pair the opaque branch draws. It
+      // has to live in a *foreground* decoration: painted behind the translucent
+      // glass it is dimmed by the refraction until it reads as a dirty edge
+      // rather than a line.
+      final strokeBox = tester.widget<DecoratedBox>(
+        find.byKey(FloatingGlassNavBar.glassStrokeKey),
+      );
+      expect(strokeBox.position, DecorationPosition.foreground);
+      final stroke = strokeBox.decoration as BoxDecoration;
+      final border = stroke.border! as Border;
+      expect(border.top.width, 1);
+      expect(border.top.color, scheme.outlineVariant);
+      expect(
+        (stroke.borderRadius! as BorderRadius).topLeft.x,
+        FloatingGlassNavBar.barRadius,
+      );
+
+      // 12 dp shadow, same colour and offset as the opaque branch: the two paths
+      // must read as the same object, one of them merely translucent.
+      final shadowBox = tester.widget<DecoratedBox>(
+        find.byKey(FloatingGlassNavBar.glassShadowKey),
+      );
+      final shadow = (shadowBox.decoration as BoxDecoration).boxShadow!.single;
+      expect(shadow.blurRadius, 12);
+      expect(shadow.spreadRadius, 0);
+      expect(shadow.offset, const Offset(0, 4));
+      expect(shadow.color, const Color(0x1A000000));
+
+      // The stroke is decorative only — it must not eat the taps.
+      expect(find.byKey(FloatingGlassNavBar.glassStrokeKey), findsOneWidget);
+    });
+
+    testWidgets(
+      'the glass bar uses the same unselected colour as the opaque one',
+      (tester) async {
+        PlatformUtils.setDebugOverride(AppPlatform.android);
+
+        await tester.pumpWidget(
+          host(
+            FloatingGlassNavBar(
+              selectedIndex: 0,
+              onDestinationSelected: (_) {},
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final scheme = Theme.of(tester.element(find.byType(GlassTabBar)))
+            .colorScheme;
+        final bar = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+        expect(
+          bar.unselectedIconColor,
+          scheme.onSurface.withValues(alpha: 0.72),
+        );
+        expect(bar.unselectedIconColor, isNot(scheme.onSurfaceVariant));
+        expect(bar.selectedIconColor, scheme.onSecondaryContainer);
+      },
+    );
+
     testWidgets('glassOverride wins over the platform probe', (tester) async {
       PlatformUtils.setDebugOverride(AppPlatform.windows);
 
@@ -533,6 +646,91 @@ void main() {
         tester.widget<GlassTabBar>(find.byType(GlassTabBar)).selectedIndex,
         3,
       );
+    });
+  });
+
+  group('large text', () {
+    testWidgets('height follows the label size, not the 1 dp scale', (
+      tester,
+    ) async {
+      // Stands in for Android 14's non-linear scaler: a 1 dp span barely moves
+      // while an 11 dp label grows by 1.6x. Deriving the factor from 1 dp (what
+      // the bar used to do) reports ~1.0 here, so the capsule stayed 52 dp while
+      // its label grew and was clipped.
+      const scaler = _NonLinearTextScaler();
+
+      await tester.pumpWidget(
+        host(
+          FloatingGlassNavBar(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            glassOverride: false,
+          ),
+          textScaler: scaler,
+        ),
+      );
+
+      final barSize = tester.getSize(find.byKey(FloatingGlassNavBar.opaqueKey));
+      expect(
+        barSize.height,
+        closeTo(FloatingGlassNavBar.minBarHeight * 1.6, 1e-6),
+        reason: 'the capsule did not grow with its label',
+      );
+      expect(tester.takeException(), isNull);
+
+      // barHeight() is what a page uses to reserve space above the bar. It has to
+      // agree with what the bar actually built, which is only true while both go
+      // through the same private scale function.
+      final context = tester.element(find.byKey(FloatingGlassNavBar.opaqueKey));
+      expect(
+        FloatingGlassNavBar.barHeight(context),
+        closeTo(barSize.height, 1e-6),
+        reason: 'barHeight() and build() disagree at this text scale',
+      );
+    });
+
+    testWidgets('growth is clamped at 2x', (tester) async {
+      late BuildContext barContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(3)),
+            child: Builder(
+              builder: (context) {
+                barContext = context;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      // Above 2x there is nothing left to grow into. Asserted on barHeight()
+      // rather than on a rendered capsule on purpose: at 3x the *label* keeps
+      // scaling, so no height the bar can reserve fits both the glyph and the
+      // text — that is the OS asking for type the bar has nowhere to put, not
+      // something growing again would fix.
+      expect(
+        FloatingGlassNavBar.barHeight(barContext),
+        FloatingGlassNavBar.minBarHeight * 2,
+      );
+    });
+
+    testWidgets('a shrunken scale never shrinks the bar', (tester) async {
+      await tester.pumpWidget(
+        host(
+          FloatingGlassNavBar(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            glassOverride: false,
+          ),
+          textScaler: const TextScaler.linear(0.8),
+        ),
+      );
+
+      // Below 1x the cell would drop under the 48 dp touch minimum.
+      final barSize = tester.getSize(find.byKey(FloatingGlassNavBar.opaqueKey));
+      expect(barSize.height, FloatingGlassNavBar.minBarHeight);
     });
   });
 
@@ -610,6 +808,19 @@ void main() {
       );
     });
   });
+}
+
+/// A stand-in for Android 14's non-linear text scaler: a 1 dp span barely moves
+/// while a real label grows by 1.6x. [TextScaler.linear] cannot express that,
+/// which is exactly why the bar may not derive its growth factor from 1 dp.
+class _NonLinearTextScaler extends TextScaler {
+  const _NonLinearTextScaler();
+
+  @override
+  double scale(double fontSize) => fontSize >= 8 ? fontSize * 1.6 : fontSize;
+
+  @override
+  double get textScaleFactor => 1.6;
 }
 
 class _NoBackgroundNotifier extends AppBackgroundSettingsNotifier {

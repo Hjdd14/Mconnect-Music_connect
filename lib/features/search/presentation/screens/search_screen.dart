@@ -2,19 +2,24 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/network/api_error_l10n.dart';
 import '../../../../core/network/platform_http.dart';
 import '../../../../core/share/song_actions.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/theme/platform_accent.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/inline_notice.dart';
+import '../../../../core/widgets/section_header.dart';
+import '../../../../core/widgets/song_cover.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../models/playlist.dart';
 import '../../../../models/song.dart';
 import '../../../../models/platform_type.dart';
+import '../../../../l10n/l10n.dart';
 import '../../../../platform/base/platform_registry.dart';
 import '../../../download/presentation/widgets/download_button.dart';
 import '../../../player/presentation/providers/player_provider.dart';
@@ -287,14 +292,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       valueListenable: _hasText,
                       builder: (_, hasText, _) => hasText
                           ? IconButton(
+                              tooltip: context.l10n.searchClearInput,
                               icon: const Icon(Icons.clear),
                               onPressed: _clearSearch,
                             )
                           : const SizedBox.shrink(),
                     ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    // No widget-level `border:`: the shape belongs to
+                    // `inputDecorationTheme`. The local 12 dp override made this
+                    // field the one input that ignored the Miuix 20 dp radius
+                    // (and the Material one) at the same time.
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 12,
@@ -316,10 +323,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       itemCount: suggestions.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 8),
                       itemBuilder: (context, index) => ActionChip(
-                        label: Text(
-                          suggestions[index],
-                          style: const TextStyle(fontSize: 12),
-                        ),
+                        label: Text(suggestions[index], style: AppText.caption),
                         onPressed: () =>
                             _submitSearch(value: suggestions[index]),
                       ),
@@ -507,18 +511,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
-        Row(
-          children: [
-            const Text(
-              '搜索历史',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            const Spacer(),
-            TextButton(
-              onPressed: () => ref.read(searchHistoryProvider.notifier).clear(),
-              child: const Text('清空'),
-            ),
-          ],
+        // The section heading (plus its 「清空」 action) is the shared one; it
+        // used to be a hand-written 14/w600 row with a `Spacer`.
+        SectionHeader(
+          '搜索历史',
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          trailing: TextButton(
+            onPressed: () => ref.read(searchHistoryProvider.notifier).clear(),
+            child: const Text('清空'),
+          ),
         ),
         Wrap(
           spacing: 8,
@@ -591,29 +592,15 @@ class _PlatformErrorStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      key: const Key('aggregated-search-errors'),
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: cs.errorContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.wifi_off, size: 16, color: cs.error),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              errors.entries
-                  .map((entry) => '${entry.key.displayName}：${entry.value}')
-                  .join('\n'),
-              style: TextStyle(fontSize: 12, color: cs.onErrorContainer),
-            ),
-          ),
-        ],
+    // Shared notice surface (the Key is preserved for the aggregation test).
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: InlineNotice(
+        key: const Key('aggregated-search-errors'),
+        tone: NoticeTone.error,
+        message: errors.entries
+            .map((entry) => '${entry.key.displayName}：${entry.value}')
+            .join('\n'),
       ),
     );
   }
@@ -675,77 +662,25 @@ class _MergedSongTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
-    return ListTile(
-      leading: _Cover(url: song.coverUrl, icon: Icons.music_note),
-      title: Text(song.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            decoration: BoxDecoration(
-              color: PlatformAccent.neutralColorOf(song.platform)
-                  .withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              song.platform.displayName,
-              style: TextStyle(
-                fontSize: 10,
-                color: PlatformAccent.neutralColorOf(song.platform),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              song.artistNames,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: cs.outline),
-            ),
-          ),
-          if (onChooseSource != null)
-            TextButton(
-              key: ValueKey('source-picker-${merged.dedupeKey}'),
-              onPressed: onChooseSource,
-              child: Text(
-                '${merged.sourceCount} 个来源',
-                style: const TextStyle(fontSize: 11),
-              ),
-            ),
-        ],
-      ),
-      trailing: DownloadButton(song: song, size: 22),
+    // Shared row. The platform chip moved into `SongRow`'s subtitle slot
+    // (`showPlatformBadge`) and the source picker into the trailing area, so the
+    // badge no longer competes with the artist name for the same line.
+    return SongRow(
+      song: song,
+      showPlatformBadge: true,
       onTap: () => ref
           .read(playerProvider.notifier)
           .playPlaylist(playlist, startIndex: index),
       onLongPress: () => showSongActionsMenu(context, ref, song: song),
-    );
-  }
-}
-
-class _Cover extends StatelessWidget {
-  const _Cover({required this.url, required this.icon});
-
-  final String? url;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: url != null && url!.isNotEmpty
-          ? CachedNetworkImage(
-              imageUrl: url!,
-              width: 48,
-              height: 48,
-              memCacheWidth: 96,
-              fit: BoxFit.cover,
-              placeholder: (_, _) => _ArtPlaceholder(icon: icon),
-              errorWidget: (_, _, _) => _ArtPlaceholder(icon: icon),
-            )
-          : _ArtPlaceholder(icon: icon),
+      trailing: [
+        if (onChooseSource != null)
+          TextButton(
+            key: ValueKey('source-picker-${merged.dedupeKey}'),
+            onPressed: onChooseSource,
+            child: Text('${merged.sourceCount} 个来源', style: AppText.label),
+          ),
+        DownloadButton(song: song, size: 22),
+      ],
     );
   }
 }
@@ -759,56 +694,32 @@ class _SongTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ListTile(
-      leading: _Cover(url: song.coverUrl, icon: Icons.music_note),
-      title: Text(song.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        song.album?.name != null
-            ? '${song.artistNames} - ${song.album!.name}'
-            : song.artistNames,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: Theme.of(context).colorScheme.outline,
-          fontSize: 13,
-        ),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              song.platform.displayName.substring(0, 2),
-              style: TextStyle(
-                fontSize: 10,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          DownloadButton(song: song, size: 22),
-          const SizedBox(width: 2),
-          IconButton(
-            icon: const Icon(Icons.play_circle_outline),
-            onPressed: () {
-              ref
-                  .read(playerProvider.notifier)
-                  .playPlaylist(songs, startIndex: index);
-            },
-          ),
-        ],
-      ),
+    // Shared row, no index (a search result has no rank) and the platform chip
+    // on the subtitle line — search mixes services, so the chip is the row's
+    // identity. The album moved from the subtitle tail to its own muted line.
+    return SongRow(
+      song: song,
+      showPlatformBadge: true,
+      secondaryLabel: song.album?.name,
       onTap: () {
         ref
             .read(playerProvider.notifier)
             .playPlaylist(songs, startIndex: index);
       },
       onLongPress: () => showSongActionsMenu(context, ref, song: song),
+      trailing: [
+        DownloadButton(song: song, size: 22),
+        const SizedBox(width: 2),
+        IconButton(
+          tooltip: context.l10n.playerPlay,
+          icon: const Icon(Icons.play_circle_outline),
+          onPressed: () {
+            ref
+                .read(playerProvider.notifier)
+                .playPlaylist(songs, startIndex: index);
+          },
+        ),
+      ],
     );
   }
 }
@@ -833,15 +744,23 @@ class _PlaylistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return ListTile(
-      leading: _Cover(url: playlist.coverUrl, icon: Icons.queue_music),
-      title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      leading: SongCover(url: playlist.coverUrl, size: 48),
+      title: Text(
+        playlist.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.title,
+      ),
       subtitle: Text(
         '${playlist.songCount} 首${playlist.creatorName == null ? '' : ' - ${playlist.creatorName}'}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: cs.outline, fontSize: 13),
+        style: AppText.subtitle.copyWith(color: cs.onSurfaceVariant),
       ),
       trailing: IconButton(
+        tooltip: playlist.collected
+            ? context.l10n.libraryUncollectPlaylist
+            : context.l10n.libraryCollectPlaylist,
         icon: Icon(playlist.collected ? Icons.bookmark : Icons.bookmark_border),
         onPressed: () async {
           final ok = await PlatformRegistry.get(playlist.platform)
@@ -860,21 +779,6 @@ class _PlaylistTile extends StatelessWidget {
         },
       ),
       onTap: () => context.push(_route()),
-    );
-  }
-}
-
-class _ArtPlaceholder extends StatelessWidget {
-  final IconData icon;
-  const _ArtPlaceholder({required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 48,
-      height: 48,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: Icon(icon, size: 20),
     );
   }
 }

@@ -422,6 +422,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerCollapse => 'Collapse';
 
   @override
+  String get playerVolume => 'Volume';
+
+  @override
+  String get playerMute => 'Mute';
+
+  @override
+  String get playerUnmute => 'Unmute';
+
+  @override
   String get moreActions => 'More actions';
 
   @override
@@ -1003,6 +1012,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get discoverySceneRefresh => 'Refresh';
 
   @override
+  String get discoveryDaily => 'Daily picks';
+
+  @override
+  String get discoveryToplists => 'Charts';
+
+  @override
+  String get discoveryNewSongs => 'New releases';
+
+  @override
+  String get discoveryRecommendations => 'Recommended playlists';
+
+  @override
+  String get commonSeeAll => 'See all';
+
+  @override
+  String get commonCloseHint => 'Dismiss';
+
+  @override
   String discoverySceneSongCount(int count) {
     return '$count songs';
   }
@@ -1034,4 +1061,66 @@ class AppLocalizationsEn extends AppLocalizations {
   String lyricsStudioDurationMs(int value) {
     return '$value ms';
   }
+
+  @override
+  String get desktopBack => 'Back';
+
+  @override
+  String get desktopOpenPlayer => 'Open player page';
+
+  @override
+  String get desktopContextMore => 'More actions…';
+
+  @override
+  String desktopSelectionCount(int count) {
+    return '$count songs selected';
+  }
+
+  @override
+  String get desktopSelectionQueue => 'Add to queue';
+
+  @override
+  String get desktopSelectionClear => 'Clear selection';
+
+  @override
+  String get desktopNextAdded => 'Added as next track';
+
+  @override
+  String get downloadContinue => 'Resume download';
+
+  @override
+  String get downloadCancel => 'Cancel download';
+
+  @override
+  String get downloadRemoveRecord => 'Remove from list';
+
+  @override
+  String get downloadRemoveFile => 'Delete downloaded file';
+
+  @override
+  String get searchClearInput => 'Clear';
+
+  @override
+  String get libraryCollectPlaylist => 'Save playlist';
+
+  @override
+  String get libraryUncollectPlaylist => 'Remove saved playlist';
+
+  @override
+  String get desktopSearchHint => 'Search songs, artists, playlists';
+
+  @override
+  String get desktopCollapseSidebar => 'Collapse sidebar';
+
+  @override
+  String get desktopExpandSidebar => 'Expand sidebar';
+
+  @override
+  String get desktopPlaylistSection => 'My playlists';
+
+  @override
+  String get desktopPlaylistSectionEmpty => 'No playlists yet';
+
+  @override
+  String get desktopPlaylistMore => 'More';
 }

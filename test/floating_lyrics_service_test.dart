@@ -181,6 +181,43 @@ void main() {
     expect(source, contains('FRAME_INTERVAL_MS'));
   });
 
+  test('Android overlay sweeps the translation with the same span machinery', () {
+    final source = File(
+      'android/app/src/main/kotlin/com/mconnect/mconnect/FloatingLyricsController.kt',
+    ).readAsStringSync();
+
+    // One routine paints both views. The translation must not grow a second,
+    // parallel implementation of the sweep — that is how the two lines drift
+    // apart (the translation would keep a single colour while the original
+    // sweeps, which is exactly the bug this batch fixes). Same progress, same
+    // BLEND_STEPS, same 末字保满 rule; only the length each view is scaled
+    // against differs.
+    final sweep = _kotlinFunctionBody(source, 'private fun applyProgressSpans');
+    expect(sweep, contains('view = lyricText'));
+    expect(sweep, contains('view = translationText'));
+    expect(sweep, contains('applySpanSweep'));
+
+    // Each view keeps its own quantized snapshot: sharing one pair would let the
+    // main line's "nothing changed" early-return swallow a translation rewrite,
+    // because the two strings change boundaries at different moments.
+    expect(sweep, contains('previousWhole = appliedSpanWhole'));
+    expect(sweep, contains('previousWhole = appliedTranslationSpanWhole'));
+    expect(sweep, contains('previousStep = appliedTranslationSpanStep'));
+    expect(source, contains('appliedTranslationSpanWhole = -1'));
+    expect(source, contains('appliedTranslationSpanStep = -1'));
+
+    // A new translation clears its spans via setText, so its snapshot has to be
+    // dropped in the same branch or the first sweep after the change is skipped.
+    final applyTexts = _kotlinFunctionBody(source, 'private fun applyTexts');
+    expect(applyTexts, contains('appliedTranslationSpanWhole = -1'));
+
+    // The unplayed part keeps the dimmed base colour the view was given.
+    expect(
+      source,
+      contains('setTextColor(withAlpha(color, TRANSLATION_ALPHA))'),
+    );
+  });
+
   test('Android overlay does not stack a second highlighted lyric view', () {
     final source = File(
       'android/app/src/main/kotlin/com/mconnect/mconnect/FloatingLyricsController.kt',
@@ -331,6 +368,29 @@ void main() {
 
     expect(events, [512.0]);
   });
+}
+
+/// The source of one Kotlin function, from its signature to its closing brace.
+///
+/// A bare `contains('view = translationText')` over the whole file would also
+/// match some other function that happens to name the view; scoping the search to
+/// the function body is what makes the assertion mean "this routine paints both
+/// lines". Brace counting is enough here: these functions contain no braces
+/// inside string literals.
+String _kotlinFunctionBody(String source, String signature) {
+  final start = source.indexOf(signature);
+  expect(start, isNonNegative, reason: '源码里找不到 $signature');
+  var depth = 0;
+  for (var i = start; i < source.length; i++) {
+    final char = source[i];
+    if (char == '{') {
+      depth++;
+    } else if (char == '}') {
+      depth--;
+      if (depth == 0) return source.substring(start, i + 1);
+    }
+  }
+  fail('$signature 的大括号没有闭合');
 }
 
 Future<void> _sendNativeFloatingLyricsCall(String method, [Object? arguments]) {

@@ -13,6 +13,7 @@ import 'package:mconnect/features/local_music/data/track_ratings_store.dart';
 import 'package:mconnect/features/local_music/domain/local_library_query.dart';
 import 'package:mconnect/features/local_music/presentation/pages/local_music_page.dart';
 import 'package:mconnect/features/local_music/presentation/providers/local_music_provider.dart';
+import 'package:mconnect/core/widgets/song_row.dart';
 import 'package:mconnect/models/artist.dart';
 import 'package:mconnect/models/platform_type.dart';
 import 'package:mconnect/models/song.dart';
@@ -87,17 +88,21 @@ void main() {
   }
 
   /// The title of the first row **inside the list** (the header's merge switch is
-  /// also a `ListTile`, so the search is scoped to the `ListView`).
+  /// a `ListTile`, so the search is scoped to the `ListView`).
+  ///
+  /// Was `widgetList<ListTile>…title!.data`. The rows are `SongRow` now (the
+  /// shared song row, `core/widgets/song_row.dart`), so the title is read from
+  /// the row's own `song` instead of a `ListTile.title` slot.
   String firstListedTitle(WidgetTester tester) {
-    final tiles = tester
-        .widgetList<ListTile>(
+    final rows = tester
+        .widgetList<SongRow>(
           find.descendant(
             of: find.byType(ListView),
-            matching: find.byType(ListTile),
+            matching: find.byType(SongRow),
           ),
         )
         .toList();
-    return (tiles.first.title! as Text).data!;
+    return rows.first.song.name;
   }
 
   /// A row title, scoped to the list rows.
@@ -107,7 +112,7 @@ void main() {
   /// classic `find.text` trap. Anything that means "a song row" goes through this
   /// finder (or [firstListedTitle]).
   Finder listedText(String text) =>
-      find.descendant(of: find.byType(ListTile), matching: find.text(text));
+      find.descendant(of: find.byType(SongRow), matching: find.text(text));
 
   /// Pumps a bounded number of frames instead of `pumpAndSettle`.
   ///

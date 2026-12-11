@@ -46,6 +46,12 @@ ThemeData desktopTheme({
     fontFamily: DesktopText.family,
     fontFamilyFallback: DesktopText.fallback,
     splashFactory: NoSplash.splashFactory,
+    // Keyboard users had no visible focus at all: `NoSplash` plus the default
+    // `focusColor` left a focused row indistinguishable from a hovered one.
+    // These two are the state layers `InkWell` reads, so every interactive row
+    // in the desktop shell gains a focus ring without per-widget code.
+    focusColor: scheme.primary.withValues(alpha: 0.16),
+    highlightColor: scheme.onSurface.withValues(alpha: 0.08),
   );
 
   // 先把**每一个**槽位钉到统一字体栈上，再把 6 个语义槽位换成 `DesktopText`。

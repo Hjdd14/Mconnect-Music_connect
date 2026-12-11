@@ -1,8 +1,17 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/library/presentation/providers/likes_provider.dart';
+import '../../features/player/presentation/providers/player_provider.dart';
 import '../../models/platform_type.dart';
 import '../../models/song.dart';
+import '../../l10n/l10n.dart';
+import '../share/song_actions.dart';
 import '../theme/platform_accent.dart';
+import '../utils/snackbar_helper.dart';
 import '../widgets/app_scrollbar.dart';
 import 'desktop_empty_state.dart';
 import 'desktop_network_image.dart';
@@ -30,11 +39,14 @@ abstract final class DesktopSongTableMetrics {
   DesktopSongTableMetrics._();
 
   static const double indexWidth = 30;
-  static const double coverSize = 36;
+  static const double coverSize = 40;
   static const double platformWidth = 74;
   static const double durationWidth = 56;
-  static const double actionsWidth = 84;
-  static const double rowHeight = 54;
+  static const double actionsWidth = 96;
+
+  /// 56 keeps the cover optically centred ((56 - 40) / 2 = 8) and matches the
+  /// Material single-line list height every other list in the app uses.
+  static const double rowHeight = 56;
   static const double horizontalPadding = DesktopSpacing.sm;
 
   /// Below this width the album column is dropped instead of squeezed to
@@ -193,7 +205,7 @@ class DesktopPlatformBadge extends StatelessWidget {
         style: DesktopText.caption.copyWith(
           fontSize: 10.5,
           height: 1.3,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: accent,
         ),
       ),
@@ -235,7 +247,7 @@ class DesktopStatusPill extends StatelessWidget {
               fontSize: 11,
               height: 1.3,
               color: color,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -380,7 +392,7 @@ class _HeaderCell extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: DesktopText.caption.copyWith(
               color: active ? scheme.primary : scheme.onSurfaceVariant,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w400,
             ),
           ),
         ),
@@ -422,13 +434,36 @@ class DesktopSongRow extends StatefulWidget {
   final bool isCurrent;
   final bool showAlbum;
   final VoidCallback? onTap;
+
+  /// Multi-select highlight (desktop table selection).
+  final bool selected;
+
+  /// Kept for callers that genuinely want a double-click gesture. The table
+  /// itself no longer passes it: binding both made a single click wait for
+  /// `kDoubleTapTimeout` (300 ms) and made a double click play the track twice
+  /// (restarting it at 0 s).
   final VoidCallback? onDoubleTap;
+
+  /// Right-click handler. Receives the global position of the press so the
+  /// caller can open a context menu next to the pointer.
+  final void Function(TapDownDetails details)? onSecondaryTapDown;
 
   /// Right-aligned actions. The area is fixed-width so the duration column
   /// stays aligned even when a row shows fewer actions than its neighbour.
   final List<Widget> trailing;
 
   final String? albumLabel;
+
+  /// Optional replacement for the cover thumbnail; when omitted the row renders
+  /// [DesktopCoverArt] exactly as it always has.
+  ///
+  /// The local-music row is the one caller that needs it: its cover is a file
+  /// on disk, and [DesktopCoverArt] goes through the network image pipeline,
+  /// which cannot render a Windows path. The slot stays
+  /// [DesktopSongTableMetrics.coverSize] square, so the column geometry is
+  /// still owned by the shared metrics and a local row lines up with the header
+  /// instead of re-declaring 30/8/36/12/flex4/flex3/74/56/84 by hand.
+  final Widget? leadingCover;
 
   const DesktopSongRow({
     super.key,
@@ -437,9 +472,12 @@ class DesktopSongRow extends StatefulWidget {
     this.isCurrent = false,
     this.showAlbum = true,
     this.onTap,
+    this.selected = false,
     this.onDoubleTap,
+    this.onSecondaryTapDown,
     this.trailing = const <Widget>[],
     this.albumLabel,
+    this.leadingCover,
   });
 
   @override
@@ -462,13 +500,16 @@ class _DesktopSongRowState extends State<DesktopSongRow> {
         if (_hovered) setState(() => _hovered = false);
       },
       child: Material(
-        color: widget.isCurrent
+        color: widget.selected
+            ? scheme.primary.withValues(alpha: 0.16)
+            : widget.isCurrent
             ? scheme.primary.withValues(alpha: 0.1)
             : Colors.transparent,
         borderRadius: DesktopRadii.smAll,
         child: InkWell(
           onTap: widget.onTap,
           onDoubleTap: widget.onDoubleTap,
+          onSecondaryTapDown: widget.onSecondaryTapDown,
           borderRadius: DesktopRadii.smAll,
           mouseCursor: widget.onTap == null
               ? MouseCursor.defer
@@ -487,7 +528,13 @@ class _DesktopSongRowState extends State<DesktopSongRow> {
                     child: Center(child: _indexBadge(scheme)),
                   ),
                   const SizedBox(width: DesktopSpacing.sm),
-                  DesktopCoverArt(url: song.coverUrl),
+                  widget.leadingCover == null
+                      ? DesktopCoverArt(url: song.coverUrl)
+                      : SizedBox(
+                          width: DesktopSongTableMetrics.coverSize,
+                          height: DesktopSongTableMetrics.coverSize,
+                          child: widget.leadingCover,
+                        ),
                   const SizedBox(width: DesktopSpacing.md),
                   Expanded(
                     flex: 4,
@@ -583,7 +630,7 @@ class _DesktopSongRowState extends State<DesktopSongRow> {
 ///
 /// [onPlay] receives the index *inside the list passed in*, so callers hand in
 /// the sorted list and can play straight from it.
-class DesktopSongTable extends StatelessWidget {
+class DesktopSongTable extends ConsumerStatefulWidget {
   final List<Song> songs;
   final Song? currentSong;
   final void Function(int index)? onPlay;
@@ -612,12 +659,82 @@ class DesktopSongTable extends StatelessWidget {
     this.footer,
     this.actionsLabel,
     this.albumLabelBuilder,
+    this.keyBuilder,
   });
+
+  /// Optional stable key for a row.
+  ///
+  /// The default key is `(platform, id)` **without** the index: including the
+  /// index meant every re-sort rebuilt every row's State (hover flashed, covers
+  /// re-decoded). The queue page is the one list that can hold the same song
+  /// twice, and it passes its own index-aware key builder.
+  final Key Function(Song song, int index)? keyBuilder;
+
+  static Key defaultKeyFor(Song song) =>
+      ValueKey('song-${song.platform.name}-${song.id}');
+
+  @override
+  ConsumerState<DesktopSongTable> createState() => _DesktopSongTableState();
+}
+
+class _DesktopSongTableState extends ConsumerState<DesktopSongTable> {
+  /// Selected rows, keyed by `platform:id` (stable across re-sorts).
+  final Set<String> _selected = <String>{};
+
+  /// Anchor for shift-click range selection.
+  String? _anchor;
+
+  static String _keyOf(Song song) => '${song.platform.name}:${song.id}';
+
+  void _clearSelection() {
+    if (_selected.isEmpty) return;
+    setState(() {
+      _selected.clear();
+      _anchor = null;
+    });
+  }
+
+  /// Handles a click with the keyboard modifiers a desktop user expects:
+  /// Ctrl toggles one row, Shift extends from the anchor, a plain click plays
+  /// and drops the selection.
+  void _handleRowTap(int index, Song song) {
+    final keyboard = HardwareKeyboard.instance;
+    final key = _keyOf(song);
+    if (keyboard.isControlPressed || keyboard.isMetaPressed) {
+      setState(() {
+        if (!_selected.remove(key)) _selected.add(key);
+        _anchor = key;
+      });
+      return;
+    }
+    if (keyboard.isShiftPressed && _anchor != null) {
+      final anchorIndex = widget.songs.indexWhere(
+        (item) => _keyOf(item) == _anchor,
+      );
+      if (anchorIndex >= 0) {
+        final start = anchorIndex < index ? anchorIndex : index;
+        final end = anchorIndex < index ? index : anchorIndex;
+        setState(() {
+          for (var i = start; i <= end; i++) {
+            _selected.add(_keyOf(widget.songs[i]));
+          }
+        });
+        return;
+      }
+    }
+    _clearSelection();
+    widget.onPlay?.call(index);
+  }
+
+  List<Song> get _selectedSongs => widget.songs
+      .where((song) => _selected.contains(_keyOf(song)))
+      .toList(growable: false);
 
   @override
   Widget build(BuildContext context) {
+    final songs = widget.songs;
     if (songs.isEmpty) {
-      return emptyState ??
+      return widget.emptyState ??
           const DesktopEmptyState(
             icon: Icons.music_note,
             title: '这里还没有歌曲',
@@ -634,12 +751,37 @@ class DesktopSongTable extends StatelessWidget {
           children: [
             DesktopSongTableHeader(
               showAlbum: showAlbum,
-              sortKey: sortKey,
-              sortAscending: sortAscending,
-              onSort: onSort,
-              actionsLabel: actionsLabel,
+              sortKey: widget.sortKey,
+              sortAscending: widget.sortAscending,
+              onSort: widget.onSort,
+              actionsLabel: widget.actionsLabel,
             ),
             const Divider(height: 1),
+            if (_selected.isNotEmpty)
+              _SelectionBar(
+                count: _selected.length,
+                onClear: _clearSelection,
+                onAddToQueue: () {
+                  final notifier = ref.read(playerProvider.notifier);
+                  for (final song in _selectedSongs) {
+                    notifier.addToQueue(song);
+                  }
+                  showSuccessSnackBar(context, context.l10n.playerAddedToQueue);
+                  _clearSelection();
+                },
+                onLike: () {
+                  final notifier = ref.read(likesProvider.notifier);
+                  for (final song in _selectedSongs) {
+                    unawaited(notifier.toggleLike(song));
+                  }
+                  _clearSelection();
+                },
+                onSelectAll: () => setState(() {
+                  _selected
+                    ..clear()
+                    ..addAll(songs.map(_keyOf));
+                }),
+              ),
             Expanded(
               child: AppScrollbar(
                 builder: (controller) => ListView.builder(
@@ -647,23 +789,35 @@ class DesktopSongTable extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                     vertical: DesktopSpacing.xs,
                   ),
-                  itemCount: songs.length + (footer == null ? 0 : 1),
+                  itemCount: songs.length + (widget.footer == null ? 0 : 1),
                   itemBuilder: (context, index) {
-                    if (index >= songs.length) return footer!;
+                    if (index >= songs.length) return widget.footer!;
                     final song = songs[index];
                     return DesktopSongRow(
-                      key: ValueKey(
-                        'song-${song.platform.name}-${song.id}-$index',
-                      ),
+                      key:
+                          widget.keyBuilder?.call(song, index) ??
+                          DesktopSongTable.defaultKeyFor(song),
                       song: song,
                       index: index,
-                      isCurrent: isSameDesktopSong(song, currentSong),
+                      selected: _selected.contains(_keyOf(song)),
+                      isCurrent: isSameDesktopSong(song, widget.currentSong),
                       showAlbum: showAlbum,
-                      albumLabel: albumLabelBuilder?.call(song),
-                      onTap: onPlay == null ? null : () => onPlay!(index),
-                      onDoubleTap: onPlay == null ? null : () => onPlay!(index),
+                      albumLabel: widget.albumLabelBuilder?.call(song),
+                      // Single click plays. The double-click binding that used
+                      // to sit here delayed every click by 300 ms and made a
+                      // double click restart the track.
+                      onTap: widget.onPlay == null && _selected.isEmpty
+                          ? null
+                          : () => _handleRowTap(index, song),
+                      onSecondaryTapDown: (details) => _showRowMenu(
+                        context,
+                        ref,
+                        song: song,
+                        index: index,
+                        position: details.globalPosition,
+                      ),
                       trailing:
-                          trailingBuilder?.call(song, index) ??
+                          widget.trailingBuilder?.call(song, index) ??
                           const <Widget>[],
                     );
                   },
@@ -673,6 +827,184 @@ class DesktopSongTable extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  /// Desktop-native context menu for a row.
+  ///
+  /// Mobile exposes these actions through a long-press bottom sheet; a desktop
+  /// user right-clicks and expects a menu at the pointer. The items reuse the
+  /// shared action implementations (`playNext`, `addToQueue`, `toggleLike`)
+  /// and the last one opens the same sheet the phone uses, so nothing is
+  /// duplicated and no action is reachable only on one platform.
+  Future<void> _showRowMenu(
+    BuildContext context,
+    WidgetRef ref, {
+    required Song song,
+    required int index,
+    required Offset position,
+  }) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final local = overlay.globalToLocal(position);
+    final liked = ref
+        .read(likesProvider)
+        .songs
+        .any((item) => item.id == song.id && item.platform == song.platform);
+
+    final selection = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(local.dx, local.dy, 0, 0),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        if (widget.onPlay != null)
+          PopupMenuItem(
+            value: 'play',
+            height: 36,
+            child: Text(context.l10n.playerPlay),
+          ),
+        PopupMenuItem(
+          value: 'next',
+          height: 36,
+          child: Text(context.l10n.commonPlayNext),
+        ),
+        PopupMenuItem(
+          value: 'queue',
+          height: 36,
+          child: Text(context.l10n.playerAddToQueue),
+        ),
+        PopupMenuItem(
+          value: 'like',
+          height: 36,
+          child: Text(
+            liked ? context.l10n.commonUnlike : context.l10n.commonLike,
+          ),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'more',
+          height: 36,
+          child: Text(context.l10n.desktopContextMore),
+        ),
+      ],
+    );
+    if (selection == null || !context.mounted) return;
+
+    final notifier = ref.read(playerProvider.notifier);
+    switch (selection) {
+      case 'play':
+        widget.onPlay?.call(index);
+        break;
+      case 'next':
+        notifier.playNext(song);
+        showSuccessSnackBar(context, context.l10n.desktopNextAdded);
+        break;
+      case 'queue':
+        notifier.addToQueue(song);
+        showSuccessSnackBar(context, '已加入播放队列');
+        break;
+      case 'like':
+        unawaited(ref.read(likesProvider.notifier).toggleLike(song));
+        break;
+      case 'more':
+        unawaited(
+          showSongActionsMenu(context, ref, song: song, isLiked: liked),
+        );
+        break;
+    }
+  }
+}
+
+/// Batch action strip shown while rows are selected.
+///
+/// Desktop users expect Ctrl/Shift selection to be _useful_: showing a count
+/// and the three actions that make sense for a set (queue, like, clear) is what
+/// turns the selection into something other than a highlight.
+class _SelectionBar extends StatelessWidget {
+  final int count;
+  final VoidCallback onClear;
+  final VoidCallback onAddToQueue;
+  final VoidCallback onLike;
+  final VoidCallback onSelectAll;
+
+  const _SelectionBar({
+    required this.count,
+    required this.onClear,
+    required this.onAddToQueue,
+    required this.onLike,
+    required this.onSelectAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 40,
+      margin: const EdgeInsets.fromLTRB(
+        DesktopSpacing.sm,
+        0,
+        DesktopSpacing.sm,
+        DesktopSpacing.xs,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: DesktopSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: 0.1),
+        borderRadius: DesktopRadii.smAll,
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.check_circle_outline, size: 16, color: scheme.primary),
+          const SizedBox(width: DesktopSpacing.sm),
+          Text(
+            context.l10n.desktopSelectionCount(count),
+            style: DesktopText.caption.copyWith(
+              color: scheme.primary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const Spacer(),
+          TextButton(
+            onPressed: onSelectAll,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(
+                horizontal: DesktopSpacing.sm,
+              ),
+            ),
+            child: Text(context.l10n.librarySelectAll),
+          ),
+          TextButton(
+            onPressed: onAddToQueue,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(
+                horizontal: DesktopSpacing.sm,
+              ),
+            ),
+            child: Text(context.l10n.desktopSelectionQueue),
+          ),
+          TextButton(
+            onPressed: onLike,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(
+                horizontal: DesktopSpacing.sm,
+              ),
+            ),
+            child: Text(context.l10n.commonLike),
+          ),
+          IconButton(
+            tooltip: context.l10n.desktopSelectionClear,
+            onPressed: onClear,
+            icon: const Icon(Icons.close, size: 16),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -807,7 +1139,7 @@ class DesktopTabStrip<T> extends StatelessWidget {
                             ? scheme.primary
                             : scheme.onSurfaceVariant,
                         fontWeight: tab.value == selected
-                            ? FontWeight.w600
+                            ? FontWeight.w700
                             : FontWeight.w400,
                       ),
                     ),

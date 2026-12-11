@@ -379,8 +379,13 @@ extension PlayerPlaybackHealthOps on PlayerNotifier {
         _restoredSourceNeedsLoad) {
       return;
     }
+    // Compare against the level this member *should* be at, not against 1.0.
+    // With a user volume below full — or muted — the old 1.0 target made every
+    // tick decide the player was stuck and pull it back up, which is exactly the
+    // "volume slider springs back / mute does not stick" symptom.
+    final expected = _effectiveVolume;
     final current = controller.volume;
-    if (current >= 1.0) return;
+    if ((current - expected).abs() <= 0.01) return;
     if (_isSleepFadingOut) {
       // 睡眠定时的淡出是合法的非满音量窗口（它不依赖用户的淡入淡出开关）。
       return;

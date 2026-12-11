@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/utils/snackbar_helper.dart';
+import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../models/song.dart';
 import '../providers/player_provider.dart';
@@ -69,39 +72,45 @@ class QueuePage extends ConsumerWidget {
           // 转场第一帧重新求解一次 —— 在 Impeller 下这是唯一一个进入时需要
           // 二次布局的队列页结构。改用 `header:`（概要行属于列表自身）并直接
           // 占满 body，与 playlist_detail_page 完全同构：一次布局、一条滚动轴。
-          : ReorderableListView.builder(
-              padding: const EdgeInsets.only(top: 4, bottom: 24),
-              // 显式拖拽把手（和播放列表详情页一致）：整行默认的长按拖拽
-              // 会和「点击跳播」抢同一个手势，用户也看不出哪一行能拖。
-              buildDefaultDragHandles: false,
-              itemCount: queue.length,
-              header: _QueueSummary(
-                count: queue.length,
-                totalDuration: _totalDuration(queue),
+          // The one list page in the app that had no `AppScrollbar`: on
+          // Windows/desktop the queue could not be dragged with the thumb, and
+          // on Android the thumb was the default unstyled one.
+          : AppScrollbar(
+              builder: (controller) => ReorderableListView.builder(
+                scrollController: controller,
+                padding: const EdgeInsets.only(top: 4, bottom: 24),
+                // 显式拖拽把手（和播放列表详情页一致）：整行默认的长按拖拽
+                // 会和「点击跳播」抢同一个手势，用户也看不出哪一行能拖。
+                buildDefaultDragHandles: false,
+                itemCount: queue.length,
+                header: _QueueSummary(
+                  count: queue.length,
+                  totalDuration: _totalDuration(queue),
+                ),
+                // `onReorderItem`（不是已弃用的 `onReorder`）已经替调用方
+                // 修正过 `newIndex`，所以这里直接交给 `moveInQueue`，
+                // **不能再做经典的 -1 修正**。
+                onReorderItem: (oldIndex, newIndex) =>
+                    notifier.moveInQueue(oldIndex, newIndex),
+                proxyDecorator: (child, index, animation) => Material(
+                  elevation: 4,
+                  color: Colors.transparent,
+                  child: child,
+                ),
+                itemBuilder: (context, index) {
+                  final song = queue[index];
+                  return _QueueRow(
+                    // 同一首歌可以入队两次，所以 key 必须带上下标。
+                    key: ValueKey('queue-${song.dedupeKey}-$index'),
+                    index: index,
+                    song: song,
+                    isCurrent: index == state.currentIndex,
+                    onTap: () => unawaited(notifier.playAtIndex(index)),
+                    onRemove: () =>
+                        unawaited(notifier.removeFromQueue(song.dedupeKey)),
+                  );
+                },
               ),
-              // `onReorderItem`（不是已弃用的 `onReorder`）已经替调用方
-              // 修正过 `newIndex`，所以这里直接交给 `moveInQueue`，
-              // **不能再做经典的 -1 修正**。
-              onReorderItem: (oldIndex, newIndex) =>
-                  notifier.moveInQueue(oldIndex, newIndex),
-              proxyDecorator: (child, index, animation) => Material(
-                elevation: 4,
-                color: Colors.transparent,
-                child: child,
-              ),
-              itemBuilder: (context, index) {
-                final song = queue[index];
-                return _QueueRow(
-                  // 同一首歌可以入队两次，所以 key 必须带上下标。
-                  key: ValueKey('queue-${song.dedupeKey}-$index'),
-                  index: index,
-                  song: song,
-                  isCurrent: index == state.currentIndex,
-                  onTap: () => unawaited(notifier.playAtIndex(index)),
-                  onRemove: () =>
-                      unawaited(notifier.removeFromQueue(song.dedupeKey)),
-                );
-              },
             ),
     );
   }
@@ -113,7 +122,9 @@ class QueuePage extends ConsumerWidget {
   /// 加不进去（艺人名为空、搜索失败、结果全在队列里）时也要说话 —— 静默的
   /// 按钮和坏掉的按钮对用户是一回事。
   Future<void> _extendWithSimilar(BuildContext context, WidgetRef ref) async {
-    final added = await ref.read(playerProvider.notifier).extendQueueWithSimilar();
+    final added = await ref
+        .read(playerProvider.notifier)
+        .extendQueueWithSimilar();
     if (!context.mounted) return;
     showInfoSnackBar(
       context,
@@ -167,8 +178,7 @@ class _QueueSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // `onSurfaceVariant`：正文色，不用 `outline`（那是边框色）。
-    final style = TextStyle(
-      fontSize: 13,
+    final style = AppText.subtitle.copyWith(
       color: Theme.of(context).colorScheme.onSurfaceVariant,
     );
     return Padding(
@@ -212,50 +222,39 @@ class _QueueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return ListTile(
-      // 当前曲目：整行高亮 + 播放标记。标记只在当前行出现，所以「哪一首在播」
-      // 不依赖颜色（色盲/高对比度主题下也读得出来）。
-      selected: isCurrent,
-      selectedTileColor: cs.primaryContainer.withValues(alpha: 0.4),
-      leading: SizedBox(
-        width: 32,
-        child: Center(
-          child: isCurrent
-              ? Icon(Icons.graphic_eq, size: 20, color: cs.primary)
-              : Text(
-                  '${index + 1}',
-                  style: TextStyle(fontSize: 13, color: cs.outline),
-                ),
+    // One row widget for the whole app (`core/widgets/song_row.dart`): the
+    // 「正在播放」 glyph and the drag handle are passed in, not rebuilt here.
+    return SongRow(
+      song: song,
+      index: index + 1,
+      isCurrent: isCurrent,
+      coverSize: 40,
+      onTap: onTap,
+      // 当前曲目的播放标记放回封面右侧（SongRow 的 leadingBadge 槽），
+      // 而不是被挤到行尾的操作区里：它描述的是"这一行是哪首歌"，
+      // 不是"对这一行能做什么"。
+      leadingBadge: isCurrent
+          ? Icon(Icons.graphic_eq, size: 20, color: cs.primary)
+          : null,
+      trailing: [
+        IconButton(
+          icon: const Icon(Icons.close, size: 20),
+          // tooltip 带歌名：一行一个，测试与读屏都能精确定位到某一首。
+          tooltip: '从队列移除 ${song.name}',
+          onPressed: onRemove,
         ),
-      ),
-      title: Text(song.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        song.artistNames,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 13, color: cs.outline),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            icon: const Icon(Icons.close, size: 20),
-            // tooltip 带歌名：一行一个，测试与读屏都能精确定位到某一首。
-            tooltip: '从队列移除 ${song.name}',
-            onPressed: onRemove,
-          ),
-          ReorderableDragStartListener(
-            index: index,
-            child: Icon(
-              Icons.drag_handle,
-              size: 20,
-              color: cs.outline,
-              semanticLabel: '拖动排序',
+        ReorderableDragStartListener(
+          index: index,
+          // 48 dp around a 20 dp glyph — see playlist_detail_page for why.
+          child: const SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: Icon(Icons.drag_handle, size: 20, semanticLabel: '拖动排序'),
             ),
           ),
-        ],
-      ),
-      onTap: onTap,
+        ),
+      ],
     );
   }
 }

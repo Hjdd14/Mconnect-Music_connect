@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'desktop_ambient_background.dart';
+import 'desktop_command_bar.dart';
+import 'desktop_shortcuts.dart';
 import 'desktop_now_playing_panel.dart';
 import 'desktop_page_surface.dart';
 import 'desktop_panel_provider.dart';
@@ -12,13 +14,21 @@ import 'desktop_tokens.dart';
 
 /// The desktop application chrome.
 ///
-/// Layout at >= 1180 px:
-///   sidebar | rounded content plate | now-playing panel
-///   player bar (full width)
+/// Layout:
+/// ```text
+/// +--------------------------------------------------------------+
+/// | command bar: back / page title / search          settings     |
+/// +----------+---------------------------------+-----------------+
+/// | sidebar  | rounded content plate           | now playing     |
+/// +----------+---------------------------------+-----------------+
+/// | player bar (full width)                                       |
+/// +--------------------------------------------------------------+
+/// ```
 ///
-/// Below 1180 px the panel is hidden and the sidebar loses its labels; the
-/// player bar compacts. The shell never falls back to the phone navigation
-/// capsule, so resizing a desktop window cannot resurrect the mobile UI.
+/// At or above [DesktopShellPolicy.mediumBreakpoint] the right panel is docked;
+/// below it the panel is not mounted at all and the sidebar collapses to a rail.
+/// The shell never falls back to the phone navigation capsule, so resizing a
+/// desktop window cannot resurrect the mobile UI.
 class DesktopShell extends ConsumerWidget {
   final Widget child;
   final String? path;
@@ -56,42 +66,61 @@ class DesktopShell extends ConsumerWidget {
         // The automatic Material scrollbar otherwise paints a second, native-
         // looking track at the bottom of a vertical list.
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: DesktopAmbientBackground(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Column(
-                children: [
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        DesktopSidebar(collapsed: collapsed, currentPath: path),
-                        const SizedBox(width: DesktopSpacing.sm),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(
-                              top: DesktopSpacing.sm,
-                              bottom: DesktopSpacing.sm,
-                            ),
-                            child: DesktopPageSurface(child: child),
+        child: DesktopShortcutScope(
+          child: DesktopAmbientBackground(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Column(
+                  children: [
+                    DesktopCommandBar(path: path),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          DesktopSidebar(
+                            collapsed: collapsed,
+                            currentPath: path,
                           ),
-                        ),
-                        if (showPanel) ...[
                           const SizedBox(width: DesktopSpacing.sm),
-                          SizedBox(
-                            width: DesktopShellPolicy.nowPlayingWidth,
-                            child: const DesktopNowPlayingPanel(),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                top: DesktopSpacing.xs,
+                                bottom: DesktopSpacing.sm,
+                              ),
+                              child: DesktopPageSurface(child: child),
+                            ),
                           ),
+                          // The panel is animated rather than inserted, so opening
+                          // or closing it no longer makes the content plate jump a
+                          // whole 340 dp in one frame. The 8 dp gutter lives inside
+                          // the animated box so it collapses with the panel.
+                          AnimatedSize(
+                            duration: DesktopDurations.panel,
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.centerRight,
+                            child: showPanel
+                                ? Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: DesktopSpacing.sm,
+                                    ),
+                                    child: SizedBox(
+                                      width: DesktopShellPolicy.nowPlayingWidth,
+                                      child: const DesktopNowPlayingPanel(),
+                                    ),
+                                  )
+                                : const SizedBox(width: 0, height: 0),
+                          ),
+                          const SizedBox(width: DesktopSpacing.sm),
                         ],
-                        const SizedBox(width: DesktopSpacing.sm),
-                      ],
+                      ),
                     ),
-                  ),
-                  DesktopPlayerBar(compact: compactPlayer),
-                ],
-              ),
-            ],
+                    DesktopPlayerBar(compact: compactPlayer),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

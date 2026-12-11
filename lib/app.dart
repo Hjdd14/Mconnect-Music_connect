@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'core/desktop/desktop_backdrop.dart';
 import 'core/desktop/desktop_behavior_settings.dart';
 import 'core/desktop/desktop_integration_service.dart';
 import 'core/diagnostics/diagnostics_service.dart';
@@ -603,6 +604,24 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
     ref.watch(listeningStatsTrackerProvider);
     final themeSettings = ref.watch(themeSettingsProvider);
     final uiStyle = ref.watch(uiStyleProvider).style;
+
+    // Windows 11 Mica, wired here because this is the one place that knows the
+    // *effective* brightness: the setting is a ThemeMode, and "system" is only
+    // readable from the platform dispatcher above MaterialApp.
+    //
+    // One call per real brightness change. `applyDesktopBackdrop` caches its
+    // answer per request, so a rebuild storm costs nothing; a runner that
+    // refuses the backdrop (Windows 10, an older binary) just leaves
+    // `desktopBackdropActive` false and the shell keeps painting the opaque
+    // background it always painted.
+    final effectiveDark = switch (themeSettings.mode) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system =>
+        WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+            Brightness.dark,
+    };
+    unawaited(applyDesktopBackdrop(context, dark: effectiveDark));
 
     // task-5: a provider that hit HTTP 401 reports it through `authProvider`;
     // this is where the user actually finds out. The notice is app-wide (not

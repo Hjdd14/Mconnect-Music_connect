@@ -157,7 +157,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
 
-    expect(find.text('v1.7.0'), findsOneWidget);
+    expect(find.text('v1.7.1'), findsOneWidget);
   });
 
   testWidgets('settings home exposes section entry points', (tester) async {

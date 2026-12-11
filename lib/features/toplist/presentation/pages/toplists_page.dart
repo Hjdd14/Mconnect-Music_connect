@@ -1,14 +1,18 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/network/api_error_l10n.dart';
 import '../../../../core/network/platform_http.dart';
+import '../../../../core/theme/app_radius.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/theme/platform_accent.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/inline_notice.dart';
+import '../../../../core/widgets/section_header.dart';
+import '../../../../core/widgets/song_cover.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../models/audio_quality.dart';
 import '../../../../models/platform_type.dart';
@@ -198,42 +202,45 @@ class _HotChartCard extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: PlatformAccent.qq.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(4),
+                              borderRadius: AppRadius.xsAll,
                             ),
-                            child: const Text(
+                            child: Text(
                               '置顶',
-                              style: TextStyle(
-                                fontSize: 10,
+                              style: AppText.label.copyWith(
                                 color: PlatformAccent.qq,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
                           const SizedBox(width: 6),
-                          const Text(
+                          Text(
                             'QQ音乐',
-                            style: TextStyle(fontSize: 11, color: Colors.grey),
+                            style: AppText.caption.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
                       Text(
                         name,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.h2,
                       ),
                       const SizedBox(height: 2),
                       Text(
                         details.join(' · '),
-                        style: TextStyle(fontSize: 12, color: cs.outline),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.caption.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         '进入 300 首热歌榜',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: AppText.caption.copyWith(
                           color: PlatformAccent.qq,
                         ),
                       ),
@@ -278,38 +285,31 @@ class _PlatformSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
+        // The shared section heading (accent bar + title + trailing slot). The
+        // hand-written version used a 10 dp dot and w600, so a platform heading
+        // never matched the 「专辑」/「热门歌曲」 headings on the artist page.
+        SectionHeader(
+          platform.displayName,
+          accent: accent,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
+          trailing: (toplists.isEmpty && !offline)
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (toplists.isNotEmpty)
+                      Text(
+                        '${toplists.length} 个榜单',
+                        style: AppText.caption.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    if (offline) ...[
+                      if (toplists.isNotEmpty) const SizedBox(width: 8),
+                      const _OfflineBadge(),
+                    ],
+                  ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                platform.displayName,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              if (offline) ...[const SizedBox(width: 8), const _OfflineBadge()],
-              const Spacer(),
-              if (toplists.isNotEmpty)
-                Text(
-                  '${toplists.length} 个榜单',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-                ),
-            ],
-          ),
         ),
         if (error != null)
           Padding(
@@ -326,10 +326,8 @@ class _PlatformSection extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text(
                 entry.key!,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.outline,
+                style: AppText.groupLabel.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
@@ -370,16 +368,20 @@ class _ToplistTile extends StatelessWidget {
         accent: accent,
         size: 44,
       ),
-      title: Text(toplist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        toplist.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.title,
+      ),
       subtitle: details.isEmpty
           ? null
           : Text(
               details.join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.outline,
+              style: AppText.subtitle.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
       trailing: const Icon(Icons.chevron_right, size: 20),
@@ -400,26 +402,16 @@ class _PlatformError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: cs.errorContainer.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.error_outline, size: 18, color: cs.error),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '${platform.displayName}榜单加载失败：$message',
-              style: TextStyle(fontSize: 12, color: cs.onErrorContainer),
-            ),
-          ),
-          ElevatedButton(onPressed: onRetry, child: const Text('重试')),
-        ],
-      ),
+    // Now a real `InlineNotice`: since that widget's retry is an
+    // `ElevatedButton` (rule 1), the shared banner satisfies this page's own
+    // contract and the locally drawn copy could go.
+    return InlineNotice(
+      // The sentence is kept as one string: it is the line the platform-error
+      // test locates, and splitting it into message + detail would change what
+      // the user reads rather than only how it is drawn.
+      message: '${platform.displayName}榜单加载失败：$message',
+      tone: NoticeTone.error,
+      onRetry: onRetry,
     );
   }
 }
@@ -433,9 +425,9 @@ class _OfflineBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: AppRadius.xsAll,
       ),
-      child: const Text('离线缓存', style: TextStyle(fontSize: 10)),
+      child: Text('离线缓存', style: AppText.label),
     );
   }
 }
@@ -453,25 +445,14 @@ class _ChartCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
-      width: size,
-      height: size,
-      color: accent.withValues(alpha: 0.12),
-      child: Icon(Icons.leaderboard, color: accent, size: size * 0.5),
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: coverUrl == null || coverUrl!.isEmpty
-          ? placeholder
-          : CachedNetworkImage(
-              imageUrl: coverUrl!,
-              width: size,
-              height: size,
-              memCacheWidth: (size * 2).round(),
-              fit: BoxFit.cover,
-              placeholder: (_, _) => placeholder,
-              errorWidget: (_, _, _) => placeholder,
-            ),
+    // The shared cover: chart art had its own 8 dp clip, accent tint and
+    // `Icons.leaderboard` placeholder, so it looked like a different app from
+    // the album/playlist rows directly below it.
+    return SongCover(
+      url: coverUrl,
+      size: size,
+      radius: AppRadius.sm,
+      accent: accent,
     );
   }
 }
@@ -652,10 +633,9 @@ class _ChartHeader extends StatelessWidget {
                   children: [
                     Text(
                       meta?.name ?? fallbackName,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.h2,
                     ),
                     const SizedBox(height: 6),
                     Wrap(
@@ -670,11 +650,11 @@ class _ChartHeader extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: accent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(4),
+                              borderRadius: AppRadius.xsAll,
                             ),
                             child: Text(
                               chip,
-                              style: TextStyle(fontSize: 11, color: accent),
+                              style: AppText.label.copyWith(color: accent),
                             ),
                           ),
                       ],
@@ -682,7 +662,9 @@ class _ChartHeader extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       platform.displayName,
-                      style: TextStyle(fontSize: 12, color: cs.outline),
+                      style: AppText.caption.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -709,14 +691,17 @@ class _ChartHeader extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               definition,
-              style: TextStyle(fontSize: 12, color: cs.outline, height: 1.5),
+              style: AppText.caption.copyWith(
+                color: cs.onSurfaceVariant,
+                height: 1.5,
+              ),
             ),
           ],
           const Divider(height: 24),
           Text(
             '涨跌：↑ 上升 · ↓ 下降 · — 持平 · 新 新上榜',
             key: const Key('toplist-movement-legend'),
-            style: TextStyle(fontSize: 11, color: cs.outline),
+            style: AppText.caption.copyWith(color: cs.onSurfaceVariant),
           ),
         ],
       ),

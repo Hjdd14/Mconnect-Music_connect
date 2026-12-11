@@ -9,6 +9,7 @@ import '../../../../core/desktop/desktop_page_scaffold.dart';
 import '../../../../core/desktop/desktop_song_table.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
+import '../../../../core/widgets/inline_notice.dart';
 import '../../../../models/song.dart';
 import '../../../../utils/file_opener.dart';
 import '../../domain/entities/download_task.dart';
@@ -117,19 +118,22 @@ class _DownloadsDesktopPageState extends ConsumerState<DownloadsDesktopPage> {
           if (state.queueBlockedReason != null)
             Padding(
               padding: const EdgeInsets.only(top: DesktopSpacing.sm),
-              child: _Banner(
-                icon: Icons.pause_circle_outline,
+              child: InlineNotice(
                 message: state.queueBlockedReason!,
-                color: scheme.onSurfaceVariant,
+                tone: NoticeTone.warning,
+                leading: Icon(
+                  Icons.pause_circle_outline,
+                  size: 18,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ),
           if (_notice != null)
             Padding(
               padding: const EdgeInsets.only(top: DesktopSpacing.sm),
-              child: _Banner(
-                icon: _noticeIsError ? Icons.error_outline : Icons.info_outline,
+              child: InlineNotice(
                 message: _notice!,
-                color: _noticeIsError ? scheme.error : scheme.onSurfaceVariant,
+                tone: _noticeIsError ? NoticeTone.error : NoticeTone.info,
                 onDismiss: () => setState(() => _notice = null),
               ),
             ),
@@ -142,95 +146,62 @@ class _DownloadsDesktopPageState extends ConsumerState<DownloadsDesktopPage> {
                     message: '在歌曲菜单或播放页点「下载」，任务会出现在这里',
                   )
                 : AppScrollbar(
-                    builder: (controller) => ListView(
+                    builder: (controller) => CustomScrollView(
                       controller: controller,
-                      padding: const EdgeInsets.only(
-                        bottom: DesktopSpacing.xxxl,
-                        right: DesktopSpacing.xs,
-                      ),
-                      children: [
-                        if (downloading.isNotEmpty ||
-                            waiting.isNotEmpty ||
-                            paused.isNotEmpty) ...[
-                          DesktopSectionCard(
-                            title: '进行中',
-                            subtitle:
-                                '下载中 ${downloading.length} · 等待中 ${waiting.length} · 已暂停 ${paused.length}',
-                            child: Column(
-                              children: [
-                                for (final task in [
-                                  ...downloading,
-                                  ...waiting,
-                                  ...paused,
-                                ])
-                                  _DownloadRow(
-                                    key: ValueKey('download-active-${task.id}'),
-                                    task: task,
-                                    onPause:
-                                        task.status ==
-                                            DownloadStatus.downloading
-                                        ? () => notifier.pauseDownload(task.id)
-                                        : null,
-                                    onStart:
-                                        task.status == DownloadStatus.waiting ||
-                                            task.status == DownloadStatus.paused
-                                        ? () => unawaited(
-                                            notifier.startWaitingTask(task.id),
-                                          )
-                                        : null,
-                                    onCancel: () =>
-                                        notifier.cancelDownload(task.id),
-                                  ),
-                              ],
-                            ),
+                      slivers: [
+                        ..._sectionSlivers(
+                          title: '进行中',
+                          subtitle:
+                              '下载中 ${downloading.length} · 等待中 ${waiting.length} · 已暂停 ${paused.length}',
+                          tasks: [...downloading, ...waiting, ...paused],
+                          rowBuilder: (task) => _DownloadRow(
+                            key: ValueKey('download-active-${task.id}'),
+                            task: task,
+                            onPause: task.status == DownloadStatus.downloading
+                                ? () => notifier.pauseDownload(task.id)
+                                : null,
+                            onStart:
+                                task.status == DownloadStatus.waiting ||
+                                    task.status == DownloadStatus.paused
+                                ? () => unawaited(
+                                    notifier.startWaitingTask(task.id),
+                                  )
+                                : null,
+                            onCancel: () => notifier.cancelDownload(task.id),
                           ),
-                          const SizedBox(height: DesktopSpacing.lg),
-                        ],
-                        if (completed.isNotEmpty) ...[
-                          DesktopSectionCard(
-                            title: '已完成',
-                            subtitle: completed.length > _maxCompletedShown
-                                ? '共 ${completed.length} 项，这里显示前 $_maxCompletedShown 项'
-                                : '共 ${completed.length} 项',
-                            child: Column(
-                              children: [
-                                for (final task in completed.take(
-                                  _maxCompletedShown,
-                                ))
-                                  _DownloadRow(
-                                    key: ValueKey('download-done-${task.id}'),
-                                    task: task,
-                                    onOpenFolder: task.filePath == null
-                                        ? null
-                                        : () => unawaited(_openFolder(task)),
-                                    onDelete: () =>
-                                        unawaited(_deleteCompleted(task)),
-                                  ),
-                              ],
-                            ),
+                        ),
+                        ..._sectionSlivers(
+                          title: '已完成',
+                          subtitle: completed.length > _maxCompletedShown
+                              ? '共 ${completed.length} 项，这里显示前 $_maxCompletedShown 项'
+                              : '共 ${completed.length} 项',
+                          tasks: completed
+                              .take(_maxCompletedShown)
+                              .toList(growable: false),
+                          rowBuilder: (task) => _DownloadRow(
+                            key: ValueKey('download-done-${task.id}'),
+                            task: task,
+                            onOpenFolder: task.filePath == null
+                                ? null
+                                : () => unawaited(_openFolder(task)),
+                            onDelete: () => unawaited(_deleteCompleted(task)),
                           ),
-                          const SizedBox(height: DesktopSpacing.lg),
-                        ],
-                        if (failed.isNotEmpty) ...[
-                          DesktopSectionCard(
-                            title: '失败',
-                            subtitle: '共 ${failed.length} 项 · 重试会从断点继续',
-                            child: Column(
-                              children: [
-                                for (final task in failed)
-                                  _DownloadRow(
-                                    key: ValueKey('download-failed-${task.id}'),
-                                    task: task,
-                                    onRetry: () => unawaited(
-                                      notifier.resumeDownload(task.id),
-                                    ),
-                                    onDelete: () =>
-                                        unawaited(_removeRecord(task)),
-                                  ),
-                              ],
-                            ),
+                        ),
+                        ..._sectionSlivers(
+                          title: '失败',
+                          subtitle: '共 ${failed.length} 项 · 重试会从断点继续',
+                          tasks: failed,
+                          rowBuilder: (task) => _DownloadRow(
+                            key: ValueKey('download-failed-${task.id}'),
+                            task: task,
+                            onRetry: () =>
+                                unawaited(notifier.resumeDownload(task.id)),
+                            onDelete: () => unawaited(_removeRecord(task)),
                           ),
-                        ],
+                        ),
+                        const SliverToBoxAdapter(
+                          child: SizedBox(height: DesktopSpacing.xxxl),
+                        ),
                       ],
                     ),
                   ),
@@ -238,6 +209,45 @@ class _DownloadsDesktopPageState extends ConsumerState<DownloadsDesktopPage> {
         ],
       ),
     );
+  }
+
+  /// One section as slivers: a card that keeps the section title, then a lazy
+  /// [SliverList] for its rows.
+  ///
+  /// The rows used to be an eagerly built Column: 「已完成」 is capped at
+  /// [_maxCompletedShown] rows, so every visit built 200 rows (cover image,
+  /// two texts, status pill and its action buttons) even though only about ten
+  /// of them can be on screen.
+  List<Widget> _sectionSlivers({
+    required String title,
+    required String subtitle,
+    required List<DownloadTask> tasks,
+    required Widget Function(DownloadTask task) rowBuilder,
+  }) {
+    if (tasks.isEmpty) return const <Widget>[];
+    return <Widget>[
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.only(right: DesktopSpacing.xs),
+          child: DesktopSectionCard(
+            title: title,
+            subtitle: subtitle,
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesktopSpacing.lg,
+          vertical: DesktopSpacing.xs,
+        ),
+        sliver: SliverList.builder(
+          itemCount: tasks.length,
+          itemBuilder: (context, index) => rowBuilder(tasks[index]),
+        ),
+      ),
+      const SliverToBoxAdapter(child: SizedBox(height: DesktopSpacing.lg)),
+    ];
   }
 
   Future<void> _openFolder(DownloadTask task) async {
@@ -296,56 +306,6 @@ class _DownloadsDesktopPageState extends ConsumerState<DownloadsDesktopPage> {
         .removeTask(task.id);
     if (!mounted) return;
     if (!removed) _showNotice('删除记录失败', isError: true);
-  }
-}
-
-class _Banner extends StatelessWidget {
-  final IconData icon;
-  final String message;
-  final Color color;
-  final VoidCallback? onDismiss;
-
-  const _Banner({
-    required this.icon,
-    required this.message,
-    required this.color,
-    this.onDismiss,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: DesktopSpacing.md,
-        vertical: DesktopSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: DesktopRadii.smAll,
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: DesktopSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: DesktopText.caption.copyWith(color: color),
-            ),
-          ),
-          if (onDismiss != null)
-            IconButton(
-              tooltip: '关闭提示',
-              onPressed: onDismiss,
-              iconSize: 14,
-              icon: const Icon(Icons.close),
-            ),
-        ],
-      ),
-    );
   }
 }
 

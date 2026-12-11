@@ -11,6 +11,7 @@ import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
 import '../../../../utils/file_opener.dart';
 import '../../data/download_directory_service.dart';
+import '../../../../l10n/l10n.dart';
 import '../../data/download_scheduler.dart';
 import '../../data/saf_download_writer.dart';
 import '../../data/saf_tree_store.dart';
@@ -807,11 +808,13 @@ class _DownloadTile extends StatelessWidget {
           children: [
             if (onPause != null)
               IconButton(
+                tooltip: context.l10n.playerPause,
                 icon: const Icon(Icons.pause, size: 20),
                 onPressed: () => onPause!(task.id),
               ),
             if (onCancel != null)
               IconButton(
+                tooltip: context.l10n.downloadCancel,
                 icon: const Icon(Icons.close, size: 20),
                 onPressed: () => onCancel!(task.id),
               ),
@@ -823,6 +826,7 @@ class _DownloadTile extends StatelessWidget {
           children: [
             if (onResume != null)
               IconButton(
+                tooltip: context.l10n.downloadContinue,
                 icon: const Icon(Icons.play_arrow, size: 20),
                 onPressed: () => onResume!(task.id),
               ),
@@ -839,11 +843,13 @@ class _DownloadTile extends StatelessWidget {
           children: [
             if (onRetry != null)
               IconButton(
+                tooltip: context.l10n.commonRetry,
                 icon: const Icon(Icons.refresh, size: 20),
                 onPressed: () => onRetry!(task),
               ),
             if (onRemove != null)
               IconButton(
+                tooltip: context.l10n.downloadRemoveRecord,
                 icon: const Icon(Icons.delete_outline, size: 20),
                 onPressed: () async {
                   final removed = await onRemove!(task.id);
@@ -869,6 +875,7 @@ class _DownloadTile extends StatelessWidget {
               ),
             if (onRemove != null)
               IconButton(
+                tooltip: context.l10n.downloadRemoveFile,
                 icon: const Icon(Icons.delete_outline, size: 20),
                 onPressed: () async {
                   final confirmed = await _confirmDeleteDownloadedFile(

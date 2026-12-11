@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../l10n/l10n.dart';
 
@@ -14,15 +15,22 @@ class LibraryScreen extends StatelessWidget {
       child: AppScrollbar(
         builder: (controller) => ListView(
           controller: controller,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+          // The bottom clearance belongs to `RouteBottomInset` (the single
+          // owner of the floating-stack geometry). This page also reserved 88 dp
+          // of its own, so the last row floated 232 dp above the capsule on
+          // Miuix and 176 dp on Material — twice the intended gap, and only on
+          // this one tab.
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           children: [
-            Text(
-              l.navLibrary,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
+            Text(l.navLibrary, style: AppText.h1),
+            const SizedBox(height: 12),
             ListTile(
-              leading: const Icon(Icons.favorite, color: Colors.red),
+              // `Colors.red` was a fourth unrelated red next to the seed colour
+              // and the error colour; the heart follows the theme now.
+              leading: Icon(
+                Icons.favorite,
+                color: Theme.of(context).colorScheme.error,
+              ),
               title: Text(l.libraryLikes),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push('/likes'),

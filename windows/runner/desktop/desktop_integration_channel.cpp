@@ -1005,6 +1005,45 @@ void DesktopIntegrationChannel::ApplyExecutionState() {
                           (keep_awake ? ES_SYSTEM_REQUIRED : 0));
 }
 
+
+// DWMWA_USE_IMMERSIVE_DARK_MODE (20) and DWMWA_SYSTEMBACKDROP_TYPE (38) are
+// spelled out as numbers on purpose: the Windows SDK this project builds
+// against may predate the second one, and the first only became attribute 20 in
+// Windows 10 2004 (it was 19 in the pre-release SDK).
+//
+// DWMSBT_NONE = 1, DWMSBT_MAINWINDOW (Mica) = 2, DWMSBT_TRANSIENTWINDOW
+// (Acrylic) = 3, DWMSBT_TABBEDWINDOW (Mica Alt) = 4.
+bool DesktopIntegrationChannel::ApplyBackdrop(const std::string& mode,
+                                             bool dark) {
+  if (window_ == nullptr) {
+    return false;
+  }
+
+  int backdrop_type = 1;
+  if (mode == "mica") {
+    backdrop_type = 2;
+  } else if (mode == "acrylic") {
+    backdrop_type = 3;
+  } else if (mode == "micaAlt") {
+    backdrop_type = 4;
+  } else if (mode != "none") {
+    // An unknown word is a protocol mistake, not an OS limitation.
+    return false;
+  }
+
+  // The frame first: a dark title bar over a light client area (or the other
+  // way round) is worse than no backdrop at all, and this attribute is the one
+  // that also works on Windows 10.
+  const BOOL use_dark = dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */,
+                        &use_dark, sizeof(use_dark));
+
+  const HRESULT backdrop_result =
+      DwmSetWindowAttribute(window_, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */,
+                            &backdrop_type, sizeof(backdrop_type));
+  return SUCCEEDED(backdrop_result);
+}
+
 void DesktopIntegrationChannel::EmitEvent(const std::string& name,
                                           flutter::EncodableMap arguments) {
   if (channel_ == nullptr) {
@@ -1460,6 +1499,42 @@ void DesktopIntegrationChannel::HandleMethodCall(
       // null means "unknown", never "plenty of room".
       result->Success();
     }
+    return;
+  }
+
+  if (method == "setBackdrop") {
+    // Windows 11 Mica / Acrylic. A runner older than this build answers
+    // NotImplemented, and a Windows 10 machine answers {applied: false}: both
+    // mean "Dart keeps painting its own ambient background", never an
+    // exception.
+    const std::string mode =
+        arguments == nullptr
+            ? std::string("none")
+            : ArgumentString(*arguments, "mode", std::string("none"));
+    const bool dark =
+        arguments != nullptr && ArgumentBool(*arguments, "dark", false);
+    const bool applied = ApplyBackdrop(mode, dark);
+    // **No DwmExtendFrameIntoClientArea here, on purpose (2026-12-11).**
+    //
+    // Extending the frame (-1 margins) turns the whole client area into DWM
+    // glass. The Flutter child window is not alpha-composited, so the result
+    // was not "Mica behind the app" but a stale frame: the pixels of the
+    // outgoing route stayed on screen underneath the incoming one, and the user
+    // saw the library list and the immersive player at the same time (user
+    // screenshot). Without the extension the client area stays opaque, the
+    // compositor has nothing to leave behind, and Mica remains what it always
+    // was in this app: a title-bar / frame material.
+    //
+    // `extended` stays in the answer so the Dart side keeps one contract. It is
+    // now always false, so the shell never lowers its own opacity.
+    const bool extended = false;
+    // A map rather than a bool: "the attribute was accepted" and "the material
+    // can actually be seen" are different answers, and Dart reduces its own
+    // opacity only for the second one.
+    flutter::EncodableMap answer;
+    answer[Text("applied")] = flutter::EncodableValue(applied);
+    answer[Text("extended")] = flutter::EncodableValue(extended);
+    result->Success(flutter::EncodableValue(answer));
     return;
   }
 

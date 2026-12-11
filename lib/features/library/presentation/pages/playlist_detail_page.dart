@@ -1,13 +1,16 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/share/song_actions.dart';
+import '../../../../core/theme/app_radius.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/song_cover.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../models/audio_quality.dart';
 import '../../../../models/platform_type.dart';
 import '../../../../models/playlist.dart';
@@ -398,42 +401,52 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       return const AsyncStateView.empty(title: '歌单暂无歌曲');
     }
 
-    return AppScrollbar(
-      builder: (controller) {
-        // Drag-to-reorder only where it can be persisted, and never while the
-        // rows are checkboxes (dragging a selected row is ambiguous).
-        if (_isLocalPlaylist && !_selectionMode) {
-          return ReorderableListView.builder(
-            scrollController: controller,
-            header: _header(songs),
-            buildDefaultDragHandles: false,
-            itemCount: songs.length,
-            proxyDecorator: (child, index, animation) =>
-                Material(elevation: 4, color: Colors.transparent, child: child),
-            // `onReorderItem` (not the deprecated `onReorder`): it already
-            // adjusts `newIndex` for the item that was removed at `oldIndex`,
-            // so [_onReorder] must not apply the classic `-1` correction again.
-            onReorderItem: (oldIndex, newIndex) =>
-                unawaited(_onReorder(songs, oldIndex, newIndex)),
-            itemBuilder: (context, index) => _songTile(
-              songs[index],
-              index,
-              key: ValueKey('reorder-${_keyOf(songs[index])}-$index'),
-              dragHandleIndex: index,
-            ),
+    // Pull-to-refresh re-reads through the SAME `_load` the page already owns
+    // (no second fetch path, no new network call): a platform playlist is live
+    // data, and this page and `platform_playlists_page` were the only two
+    // platform-fetching screens without one.
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: AppScrollbar(
+        builder: (controller) {
+          // Drag-to-reorder only where it can be persisted, and never while the
+          // rows are checkboxes (dragging a selected row is ambiguous).
+          if (_isLocalPlaylist && !_selectionMode) {
+            return ReorderableListView.builder(
+              scrollController: controller,
+              header: _header(songs),
+              buildDefaultDragHandles: false,
+              itemCount: songs.length,
+              proxyDecorator: (child, index, animation) => Material(
+                elevation: 4,
+                color: Colors.transparent,
+                child: child,
+              ),
+              // `onReorderItem` (not the deprecated `onReorder`): it already
+              // adjusts `newIndex` for the item that was removed at `oldIndex`,
+              // so [_onReorder] must not apply the classic `-1` correction again.
+              onReorderItem: (oldIndex, newIndex) =>
+                  unawaited(_onReorder(songs, oldIndex, newIndex)),
+              itemBuilder: (context, index) => _songTile(
+                songs[index],
+                index,
+                key: ValueKey('reorder-${_keyOf(songs[index])}-$index'),
+                dragHandleIndex: index,
+              ),
+            );
+          }
+          return ListView.builder(
+            controller: controller,
+            // +1 keeps the header in the same place in both modes.
+            itemCount: songs.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) return _header(songs);
+              final songIndex = index - 1;
+              return _songTile(songs[songIndex], songIndex);
+            },
           );
-        }
-        return ListView.builder(
-          controller: controller,
-          // +1 keeps the header in the same place in both modes.
-          itemCount: songs.length + 1,
-          itemBuilder: (context, index) {
-            if (index == 0) return _header(songs);
-            final songIndex = index - 1;
-            return _songTile(songs[songIndex], songIndex);
-          },
-        );
-      },
+        },
+      ),
     );
   }
 
@@ -450,64 +463,49 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
   }
 
   Widget _songTile(Song song, int index, {Key? key, int? dragHandleIndex}) {
-    final cs = Theme.of(context).colorScheme;
     final selected = _selectedKeys.contains(_keyOf(song));
 
-    return ListTile(
+    // One row widget for the whole app (`core/widgets/song_row.dart`). The
+    // checkbox and the drag handle keep their exact behaviour: the box is the
+    // row's leading slot, the handle is the only drag surface (48 dp around a
+    // 20 dp glyph — the default handles stay disabled because a long-press drag
+    // on the row itself would fight the play tap).
+    return SongRow(
       key: key ?? ValueKey(_keyOf(song)),
+      song: song,
+      index: _selectionMode ? null : index + 1,
+      selectionMode: _selectionMode,
+      checkValue: selected,
+      onChecked: (_) => _toggleSelection(song),
       selected: _selectionMode && selected,
-      selectedTileColor: cs.primaryContainer.withValues(alpha: 0.4),
-      leading: SizedBox(
-        width: 40,
-        child: Center(
-          child: _selectionMode
-              ? Checkbox(
-                  value: selected,
-                  onChanged: (_) => _toggleSelection(song),
-                )
-              : dragHandleIndex != null
-              ? ReorderableDragStartListener(
-                  index: dragHandleIndex,
-                  child: Icon(
-                    Icons.drag_handle,
-                    size: 20,
-                    color: cs.outline,
-                    semanticLabel: '拖动排序',
-                  ),
-                )
-              : Text(
-                  '${index + 1}',
-                  style: TextStyle(color: cs.outline, fontSize: 13),
-                ),
-        ),
-      ),
-      title: Text(song.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        song.artistNames,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: cs.outline, fontSize: 13),
-      ),
-      trailing: _selectionMode
-          ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (song.platform != PlatformType.local)
-                  DownloadButton(song: song, size: 22),
-                IconButton(
-                  icon: const Icon(Icons.more_vert, size: 20),
-                  tooltip: '歌曲操作',
-                  onPressed: () => unawaited(_openSongMenu(song)),
-                ),
-              ],
-            ),
+      coverSize: 40,
       onTap: _selectionMode
           ? () => _toggleSelection(song)
           : () => _playSongs(_songsOrEmpty, index),
       // Long-press selects; the action menu lives on the ⋮ button, so the two
       // gestures stay unambiguous.
       onLongPress: _selectionMode ? null : () => _enterSelection(song),
+      trailing: [
+        if (!_selectionMode && song.platform != PlatformType.local)
+          DownloadButton(song: song, size: 22),
+        if (!_selectionMode)
+          IconButton(
+            icon: const Icon(Icons.more_vert, size: 20),
+            tooltip: '歌曲操作',
+            onPressed: () => unawaited(_openSongMenu(song)),
+          ),
+        if (!_selectionMode && dragHandleIndex != null)
+          ReorderableDragStartListener(
+            index: dragHandleIndex,
+            child: const SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Icon(Icons.drag_handle, size: 20, semanticLabel: '拖动排序'),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -602,11 +600,17 @@ class _PlaylistTargetSheetState extends ConsumerState<_PlaylistTargetSheet> {
                               playlist.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                              style: AppText.title,
                             ),
                             subtitle: Text(
                               playlist.platform == PlatformType.local
                                   ? '我的歌单 · ${playlist.songCount} 首'
                                   : '${playlist.platform.displayName} · ${playlist.songCount} 首',
+                              style: AppText.subtitle.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
                             ),
                             onTap: () => Navigator.of(context).pop(playlist),
                           );
@@ -649,22 +653,7 @@ class _PlaylistHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: coverUrl != null && coverUrl!.isNotEmpty
-                ? CachedNetworkImage(
-                    imageUrl: coverUrl!,
-                    width: 96,
-                    height: 96,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 192,
-                    placeholder: (_, _) =>
-                        _CoverPlaceholder(color: cs.primaryContainer),
-                    errorWidget: (_, _, _) =>
-                        _CoverPlaceholder(color: cs.primaryContainer),
-                  )
-                : _CoverPlaceholder(color: cs.primaryContainer),
-          ),
+          SongCover(url: coverUrl, size: 96, radius: AppRadius.md),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -674,15 +663,12 @@ class _PlaylistHeader extends StatelessWidget {
                   name.isEmpty ? '未命名歌单' : name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppText.h2,
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '${platform.displayName} · ${isLoading ? '加载中' : '$songCount 首'}',
-                  style: TextStyle(color: cs.outline),
+                  style: AppText.caption.copyWith(color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
@@ -695,22 +681,6 @@ class _PlaylistHeader extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _CoverPlaceholder extends StatelessWidget {
-  final Color color;
-
-  const _CoverPlaceholder({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 96,
-      height: 96,
-      color: color,
-      child: const Icon(Icons.queue_music),
     );
   }
 }

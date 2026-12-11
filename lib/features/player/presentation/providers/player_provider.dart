@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:just_audio/just_audio.dart' show AudioPlayer, ProcessingState;
 
 import '../../../../core/database/app_database.dart';
@@ -217,6 +218,16 @@ class PlayerState {
   final Duration? abLoopStart;
   final Duration? abLoopEnd;
 
+  /// 用户音量（0..1，默认 1.0 = 满音量）。
+  ///
+  /// 与淡入淡出的"传输音量"是**两个维度**：淡入淡出走 0..1 的包络，控制器实际收到的
+  /// 音量是「包络 × [volume]」（见 PlayerNotifier._applyUserVolume）。这样淡入淡出、
+  /// 音量守护、睡眠定时淡出全都不必知道用户把音量调到了多少。
+  final double volume;
+
+  /// 是否静音。[volume] 在静音期间**保持不变**，取消静音直接恢复原来的音量。
+  final bool isMuted;
+
   /// 当前音频**实际来自哪个平台**（Wave 1-A 跨源换源）。
   ///
   /// `null` = 就是 [currentSong] 自己的平台（正常播放）；非 null 且与
@@ -241,6 +252,8 @@ class PlayerState {
     this.abLoopStart,
     this.abLoopEnd,
     this.sourcePlatform,
+    this.volume = 1.0,
+    this.isMuted = false,
   });
 
   bool get hasAbLoop => abLoopStart != null && abLoopEnd != null;
@@ -263,6 +276,8 @@ class PlayerState {
     Duration? Function()? abLoopStart,
     Duration? Function()? abLoopEnd,
     PlatformType? Function()? sourcePlatform,
+    double? volume,
+    bool? isMuted,
   }) {
     return PlayerState(
       currentSong: currentSong ?? this.currentSong,
@@ -284,6 +299,8 @@ class PlayerState {
       sourcePlatform: sourcePlatform != null
           ? sourcePlatform()
           : this.sourcePlatform,
+      volume: volume ?? this.volume,
+      isMuted: isMuted ?? this.isMuted,
     );
   }
 
@@ -317,7 +334,11 @@ class PlayerState {
         other.skipSilence == skipSilence &&
         other.abLoopStart == abLoopStart &&
         other.abLoopEnd == abLoopEnd &&
-        other.sourcePlatform == sourcePlatform;
+        other.sourcePlatform == sourcePlatform &&
+        // 音量/静音必须参与比较：少了它们，拖动音量条和点静音按钮都会被
+        // StateNotifier 当成"没有变化"而丢掉，UI 上就是"滑条不动、图标不变"。
+        other.volume == volume &&
+        other.isMuted == isMuted;
   }
 
   @override
@@ -339,6 +360,8 @@ class PlayerState {
     abLoopStart,
     abLoopEnd,
     sourcePlatform,
+    volume,
+    isMuted,
   );
 }
 
@@ -545,6 +568,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (audioController != null) {
       _setupListeners(audioController);
     }
+    _restoreVolumeSettings();
     unawaited(_restorePlaybackMemory());
     _syncNotificationState();
     _startPlaybackHealthMonitor();
@@ -950,6 +974,114 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
     if (!_fadeEnabled) {
       await _safeSetVolume(1);
+    }
+  }
+
+  // ── 用户音量 / 静音 ────────────────────────────────────────────────────────
+  //
+  // 这里和淡入淡出共用同一个 [_safeSetVolume]，但音量是**另一个维度**：
+  // 淡入淡出走 0..1 的包络，控制器收到的音量是「包络 × 用户音量」（静音时 0）。
+  // 乘在 [_safeSetVolume] 里而不是在每个调用点分开算，是刻意的：淡入淡出、
+  // 音量守护、睡眠定时淡出、重建后恢复全都是既有调用点，一处换算它们就都
+  // 自动尊重用户音量，不必各自记得这件事。
+
+  /// 与主题 / 音频效果 / 悬浮歌词共用的设置 box（仓库既有约定，不要另造一个）。
+  static const String _settingsBoxName = 'settings';
+  static const String _volumeKey = 'player_volume';
+  static const String _mutedKey = 'player_muted';
+
+  /// 用户此刻应该听到的音量：静音时 0，否则是 [PlayerState.volume]。
+  double get _effectiveVolume => _applyUserVolume(1);
+
+  /// 把 0..1 的淡入淡出电平换算成用户实际该听到的音量。
+  ///
+  /// 这是「包络」和「用户电平」唯一的交汇点；[_safeSetVolume] 通过它写控制器，
+  /// 因此所有既有调用点（淡入/淡出、音量守护、睡眠定时淡出、重建恢复）都不需要
+  /// 知道用户音量与静音的存在。
+  double _applyUserVolume(double envelope) {
+    final level = envelope.clamp(0.0, 1.0);
+    // A fade ramp can outlive dispose(): the switch-fade continuation is
+    // fire-and-forget, and reading state after StateNotifier.dispose() throws in
+    // debug builds. There is no user level left to honour at that point, so fall
+    // back to the bare envelope instead of throwing into a dying notifier.
+    if (!mounted) return level;
+    if (_s.isMuted) return 0;
+    return level * _s.volume.clamp(0.0, 1.0);
+  }
+
+  /// 设置用户音量（0..1）并立刻推给控制器。
+  ///
+  /// **不进 [_AudioMutex]**：与 [_safeSetVolume] 同理，这是一次属性写入，不属于
+  /// stop/setUrl/seek/play 那条被 mutex 串行化的传输序列；一次拖动会发几十次写入，
+  /// 让它排在一个慢 seek 后面只会让滑条看起来卡住。失败只记诊断、不抛给 UI。
+  ///
+  /// 显式设音量会顺手取消静音——用户刚刚表达了「要多大」。
+  Future<void> setVolume(double volume) async {
+    if (!mounted) return;
+    final clamped = volume.clamp(0.0, 1.0).toDouble();
+    if (_s.volume == clamped && !_s.isMuted) return;
+    _setState(_s.copyWith(volume: clamped, isMuted: false));
+    _persistVolumeSettings();
+    // 传输电平写满，用户音量由 [_applyUserVolume] 在交给控制器的路上相乘。
+    await _safeSetVolume(1);
+  }
+
+  /// 切换静音。[PlayerState.volume] 原样保留，取消静音直接回到原来的音量。
+  Future<void> toggleMute() async {
+    if (!mounted) return;
+    _setState(_s.copyWith(isMuted: !_s.isMuted));
+    _persistVolumeSettings();
+    await _safeSetVolume(1);
+  }
+
+  /// 把音量/静音落到持久层。
+  ///
+  /// 读写都包了 try/catch：box 没打开（单测、main 打开它之前的首次构建、坏掉的
+  /// box）绝不能让异常落进播放链路。put 是内存先行 + 异步落盘，拖动滑条不会被
+  /// 磁盘阻塞。
+  void _persistVolumeSettings() {
+    // isBoxOpen first: Hive.box throws when the box is not open, and this runs on
+    // every slider frame. Routing a normal case through an exception (plus its
+    // stack trace on debugPrint) cost enough to move a timing assertion in
+    // player_provider_test.dart — so the expected "no box yet" case must not be
+    // an error at all.
+    if (!Hive.isBoxOpen(_settingsBoxName)) return;
+    try {
+      final box = Hive.box(_settingsBoxName);
+      unawaited(box.put(_volumeKey, _s.volume));
+      unawaited(box.put(_mutedKey, _s.isMuted));
+    } catch (e, s) {
+      debugPrint('PlayerNotifier persist volume failed: $e');
+      debugPrint('$s');
+    }
+  }
+
+  /// 启动时恢复音量/静音。
+  ///
+  /// 只在存过**非默认值**时才动 state：默认值下这次恢复是纯 no-op，既让测试看到的
+  /// 初始 state 与「没有音量功能」时逐字段一致，也省掉一次启动期的多余控制器写入。
+  void _restoreVolumeSettings() {
+    // See _persistVolumeSettings: the unopened box is the normal case in unit
+    // tests and before main() opens it, not an error to log.
+    if (!Hive.isBoxOpen(_settingsBoxName)) return;
+    try {
+      final box = Hive.box(_settingsBoxName);
+      final rawVolume = box.get(_volumeKey);
+      final rawMuted = box.get(_mutedKey);
+      final volume = rawVolume is num
+          ? rawVolume.toDouble().clamp(0.0, 1.0).toDouble()
+          : 1.0;
+      final muted = rawMuted is bool && rawMuted;
+      if (volume == 1.0 && !muted) return;
+      // 直接写 state 而不是走 [_setState]：构造期还没有任何监听者，也没有传输进度
+      // 可言，_setState 的通知/保活副作用在这里只会是噪声。
+      state = state.copyWith(volume: volume, isMuted: muted);
+      if (_audioController != null) {
+        unawaited(_safeSetVolume(1));
+      }
+    } catch (e, s) {
+      debugPrint('PlayerNotifier restore volume failed: $e');
+      debugPrint('$s');
     }
   }
 

@@ -404,6 +404,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playerCollapse => '收起';
 
   @override
+  String get playerVolume => '音量';
+
+  @override
+  String get playerMute => '静音';
+
+  @override
+  String get playerUnmute => '取消静音';
+
+  @override
   String get moreActions => '更多操作';
 
   @override
@@ -958,6 +967,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get discoverySceneRefresh => '刷新';
 
   @override
+  String get discoveryDaily => '每日推荐';
+
+  @override
+  String get discoveryToplists => '榜单中心';
+
+  @override
+  String get discoveryNewSongs => '新歌速递';
+
+  @override
+  String get discoveryRecommendations => '歌单推荐';
+
+  @override
+  String get commonSeeAll => '查看全部';
+
+  @override
+  String get commonCloseHint => '关闭提示';
+
+  @override
   String discoverySceneSongCount(int count) {
     return '$count 首';
   }
@@ -988,4 +1015,66 @@ class AppLocalizationsZh extends AppLocalizations {
   String lyricsStudioDurationMs(int value) {
     return '$value 毫秒';
   }
+
+  @override
+  String get desktopBack => '后退';
+
+  @override
+  String get desktopOpenPlayer => '打开播放页';
+
+  @override
+  String get desktopContextMore => '更多操作…';
+
+  @override
+  String desktopSelectionCount(int count) {
+    return '已选择 $count 首';
+  }
+
+  @override
+  String get desktopSelectionQueue => '加入队列';
+
+  @override
+  String get desktopSelectionClear => '取消选择';
+
+  @override
+  String get desktopNextAdded => '已加入下一首';
+
+  @override
+  String get downloadContinue => '继续下载';
+
+  @override
+  String get downloadCancel => '取消下载';
+
+  @override
+  String get downloadRemoveRecord => '删除记录';
+
+  @override
+  String get downloadRemoveFile => '删除下载文件';
+
+  @override
+  String get searchClearInput => '清除输入';
+
+  @override
+  String get libraryCollectPlaylist => '收藏歌单';
+
+  @override
+  String get libraryUncollectPlaylist => '取消收藏歌单';
+
+  @override
+  String get desktopSearchHint => '搜索歌曲、歌手、歌单';
+
+  @override
+  String get desktopCollapseSidebar => '收起侧栏';
+
+  @override
+  String get desktopExpandSidebar => '展开侧栏';
+
+  @override
+  String get desktopPlaylistSection => '我的歌单';
+
+  @override
+  String get desktopPlaylistSectionEmpty => '还没有自建歌单';
+
+  @override
+  String get desktopPlaylistMore => '更多';
 }

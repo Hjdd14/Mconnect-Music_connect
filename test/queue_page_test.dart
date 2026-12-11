@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mconnect/core/widgets/song_row.dart';
 import 'package:mconnect/features/player/presentation/pages/queue_page.dart';
 import 'package:mconnect/features/player/presentation/providers/player_provider.dart';
 import 'package:mconnect/models/platform_type.dart';
@@ -93,18 +94,18 @@ void main() {
       expect(find.text('共 3 首'), findsOneWidget);
       expect(find.text('总时长 9 分'), findsOneWidget);
 
-      final current = tester.widget<ListTile>(
-        find
-            .ancestor(of: find.text('B'), matching: find.byType(ListTile))
-            .first,
+      // The row is the shared `SongRow` (`core/widgets/song_row.dart`) now: the
+      // highlight flag is `isCurrent` — the old `ListTile.selected` flag moved
+      // with it (the row still paints the primary tint, just from the shared
+      // widget instead of `selectedTileColor`).
+      final current = tester.widget<SongRow>(
+        find.ancestor(of: find.text('B'), matching: find.byType(SongRow)).first,
       );
-      final other = tester.widget<ListTile>(
-        find
-            .ancestor(of: find.text('A'), matching: find.byType(ListTile))
-            .first,
+      final other = tester.widget<SongRow>(
+        find.ancestor(of: find.text('A'), matching: find.byType(SongRow)).first,
       );
-      expect(current.selected, isTrue, reason: '当前播放的那一首必须高亮');
-      expect(other.selected, isFalse);
+      expect(current.isCurrent, isTrue, reason: '当前播放的那一首必须高亮');
+      expect(other.isCurrent, isFalse);
       // 「正在播放」的图形标记只在当前行出现，所以它同时是唯一性证明。
       expect(find.byIcon(Icons.graphic_eq), findsOneWidget);
 

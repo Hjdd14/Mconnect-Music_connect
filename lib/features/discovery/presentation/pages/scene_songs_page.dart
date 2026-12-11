@@ -1,13 +1,14 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/platform_http.dart';
-import '../../../../core/theme/platform_accent.dart';
+import '../../../../core/share/song_actions.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/section_header.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../models/platform_type.dart';
 import '../../../../models/song.dart';
@@ -290,6 +291,8 @@ class _SceneSongsPageState extends ConsumerState<SceneSongsPage> {
   }
 }
 
+/// 场景头：原来是 20/w700 + 12/outline + 自画 Row，现在走共享 SectionHeader
+/// （large 变体，16/w700 起、带 accent 竖条与 trailing 播放全部）。
 class _SceneHeader extends StatelessWidget {
   const _SceneHeader({
     required this.scene,
@@ -305,93 +308,44 @@ class _SceneHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(scene.icon, size: 28, color: cs.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      listeningSceneLabel(context, scene),
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l.discoverySceneSongCount(songCount),
-                      style: TextStyle(fontSize: 12, color: cs.outline),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: onPlayAll,
-                icon: const Icon(Icons.play_arrow, size: 18),
-                label: Text(l.discoveryScenePlayAll),
-              ),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          listeningSceneLabel(context, scene),
+          subtitle: l.discoverySceneSongCount(songCount),
+          accent: cs.primary,
+          large: true,
+          leading: Icon(scene.icon, size: 20, color: cs.primary),
+          trailing: FilledButton.icon(
+            onPressed: onPlayAll,
+            icon: const Icon(Icons.play_arrow, size: 18),
+            label: Text(l.discoveryScenePlayAll),
           ),
-          const Divider(height: 24),
-        ],
-      ),
+        ),
+        const Divider(height: 1),
+      ],
     );
   }
 }
 
-class _SceneSongTile extends StatelessWidget {
+class _SceneSongTile extends ConsumerWidget {
   const _SceneSongTile({required this.song, required this.onTap});
 
   final Song song;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final accent = PlatformAccent.colorOf(context, song.platform);
-    final placeholder = Container(
-      width: 48,
-      height: 48,
-      color: accent.withValues(alpha: 0.12),
-      child: Icon(Icons.music_note, color: accent),
-    );
-    return ListTile(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 行交给共享 SongRow：封面、标题/副标题字阶、下载按钮（原来这里是一个
+    // 点了没反应的 Icon(Icons.play_circle_outline)）都由组件统一。
+    return SongRow(
+      song: song,
+      coverSize: 48,
+      trailing: songRowDownloadTrailing(context, song),
       onTap: onTap,
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: song.coverUrl == null || song.coverUrl!.isEmpty
-            ? placeholder
-            : CachedNetworkImage(
-                imageUrl: song.coverUrl!,
-                width: 48,
-                height: 48,
-                memCacheWidth: 96,
-                fit: BoxFit.cover,
-                placeholder: (_, _) => placeholder,
-                errorWidget: (_, _, _) => placeholder,
-              ),
-      ),
-      title: Text(
-        song.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15),
-      ),
-      subtitle: Text(
-        song.artistNames,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, color: cs.outline),
-      ),
-      trailing: Icon(Icons.play_circle_outline, size: 22, color: accent),
+      // 长按菜单和其它歌曲列表一致（这一页以前没有）。
+      onLongPress: () => showSongActionsMenu(context, ref, song: song),
     );
   }
 }

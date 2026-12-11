@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/share/song_actions.dart';
+import '../../../../core/theme/app_radius.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/widgets/inline_notice.dart';
+import '../../../../core/widgets/song_row.dart';
 import '../../../../models/playlist.dart';
 import '../../../../models/song.dart';
 import '../../../library/presentation/providers/my_playlists_provider.dart';
@@ -98,9 +102,8 @@ class _Header extends StatelessWidget {
                   state.selectedDirectory ?? '尚未选择文件夹',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: theme.colorScheme.outline,
-                    fontSize: 13,
+                  style: AppText.subtitle.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -122,7 +125,9 @@ class _Header extends StatelessWidget {
               '${scan.removedCount > 0 ? ' · 移除 ${scan.removedCount}' : ''}'
               ' · ${scan.elapsed.inMilliseconds}ms',
               key: const Key('local-music-scan-summary'),
-              style: TextStyle(color: theme.colorScheme.outline, fontSize: 12),
+              style: AppText.caption.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
           const SizedBox(height: 8),
@@ -335,7 +340,9 @@ class _SearchAndSortBarState extends State<_SearchAndSortBar> {
             child: Text(
               '筛选后 ${state.queriedTracks.length} / ${state.tracks.length} 首',
               key: const Key('local-music-filter-summary'),
-              style: TextStyle(color: theme.colorScheme.outline, fontSize: 12),
+              style: AppText.caption.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
       ],
@@ -350,12 +357,11 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Shared notice surface: this used to be one bare red `Text` line, the only
+    // page-level error in the app drawn without a surface.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Text(
-        message,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      ),
+      child: InlineNotice(message: message, tone: NoticeTone.error),
     );
   }
 }
@@ -399,15 +405,14 @@ class _SkippedFilesBanner extends StatelessWidget {
             Icon(
               Icons.info_outline,
               size: 16,
-              color: theme.colorScheme.outline,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
                 '已跳过 ${files.length} 个无法解析的歌词文件（点击查看）',
-                style: TextStyle(
-                  color: theme.colorScheme.outline,
-                  fontSize: 12,
+                style: AppText.caption.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
@@ -635,48 +640,55 @@ class _SongTile extends StatelessWidget {
   final bool alsoOnline;
 
   /// Null while a batch action is in progress, or for a row that cannot be
-  /// ticked (no local index entry) — a null callback is how a `ListTile` shows
+  /// ticked (no local index entry) — a null callback is how the row shows
   /// "this does nothing right now" without a disabled-looking custom button.
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
-  /// Whether the page is in multi-select mode; the row then leads with a checkbox
-  /// **instead of** the cover, so the tile keeps its single-line height.
+  /// Whether the page is in multi-select mode. `SongRow` then puts the checkbox
+  /// in the leading slot **in front of** the cover, so a track can be identified
+  /// by its artwork while it is being ticked.
   final bool selecting;
   final bool selected;
   final VoidCallback? onSelect;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final subtitleParts = <String>[
-      if (track?.artistName != null) track!.displayArtist,
+    // The artist is `SongRow`'s subtitle, so the rest of what this page used to
+    // cram into one line (album, the lyrics badge, the 「also in the online
+    // library」 flag) becomes the muted second line. With no track tags at all the
+    // folder name (or the song id) still shows there, as before.
+    final restParts = <String>[
       if (track?.albumName != null) track!.displayAlbum,
       if (hasLyrics) '已匹配歌词',
       if (alsoOnline) '在线曲库中也有',
     ];
-    return ListTile(
-      leading: selecting
-          ? Checkbox(
-              key: Key('local-music-select-${track?.path ?? song.id}'),
-              value: selected,
-              onChanged: onSelect == null ? null : (_) => onSelect!(),
-            )
-          : _Cover(path: track?.coverPath),
-      title: Text(song.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        subtitleParts.isEmpty
-            ? (track?.folderName ?? song.id)
-            : subtitleParts.join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: theme.colorScheme.outline, fontSize: 12),
-      ),
-      trailing: track != null && track!.durationMs > 0
-          ? Text(_formatDuration(track!.duration))
-          : const Icon(Icons.play_arrow),
+    final secondary = restParts.isEmpty
+        ? (track?.folderName ?? song.id)
+        : restParts.join(' · ');
+
+    return SongRow(
+      // The row carries the selection key while multi-select is on: the whole
+      // row is the tick target there, and the test taps this key.
+      key: selecting
+          ? Key('local-music-select-${track?.path ?? song.id}')
+          : null,
+      song: song,
+      selectionMode: selecting,
+      checkValue: selected,
+      onChecked: onSelect == null ? null : (_) => onSelect!(),
+      // Local artwork renders from disk, so the caller supplies the cover; the
+      // shape and placeholder still come from the shared tokens.
+      leadingCover: _Cover(path: track?.coverPath),
+      coverSize: _Cover.size,
+      secondaryLabel: secondary,
       onTap: selecting ? onSelect : onTap,
       onLongPress: onLongPress,
+      trailing: [
+        track != null && track!.durationMs > 0
+            ? Text(_formatDuration(track!.duration))
+            : const Icon(Icons.play_arrow),
+      ],
     );
   }
 
@@ -757,7 +769,10 @@ class _Cover extends ConsumerWidget {
     if (!exists) return _placeholder(context);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
+      // Same shape token as every other list cover. This one cannot use
+      // `SongCover` (it paints a file, not a URL), so it borrows the token and
+      // the placeholder treatment instead of inventing a fourth look.
+      borderRadius: AppRadius.smAll,
       child: Image.file(
         File(imagePath),
         width: size,
@@ -768,11 +783,18 @@ class _Cover extends ConsumerWidget {
     );
   }
 
+  /// `SongCover`'s placeholder, mirrored: 12 % accent tint + a music note at
+  /// 42 % of the box. The old one was a round `CircleAvatar` behind a *square*
+  /// clipped image, so a track with and without artwork had two silhouettes.
   Widget _placeholder(BuildContext context) {
-    return CircleAvatar(
-      radius: size / 2,
-      backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-      child: const Icon(Icons.music_note),
+    final tint = Theme.of(context).colorScheme.primary;
+    return ColoredBox(
+      color: tint.withValues(alpha: 0.12),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Icon(Icons.music_note, size: size * 0.42, color: tint),
+      ),
     );
   }
 }

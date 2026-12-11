@@ -693,9 +693,20 @@ class PlayerGlassRouteSurface extends ConsumerWidget {
                   quality: GlassQuality.standard,
                   useOwnLayer: true,
                   settings: const LiquidGlassSettings(
+                    // Tuned for *text legibility*, not for the demo look. The
+                    // values that were here (chromaticAberration 0.02, blur 6)
+                    // were picked against a full-screen photo, where the colour
+                    // fringing reads as "depth". Over this route the layer sits
+                    // under 11–13 dp body text, and at that size the fringing
+                    // lands right on the glyph edges: every character grows a
+                    // red/cyan rim and the line stops resolving as text.
+                    // 0.006 keeps the refraction you can see on large shapes
+                    // (covers, controls) and drops the fringe below perception
+                    // at 11 dp. blur 8 instead of 6 gives back the separation
+                    // the fringing was faking, so the glass still reads as glass.
                     thickness: 18,
-                    blur: 6,
-                    chromaticAberration: 0.02,
+                    blur: 8,
+                    chromaticAberration: 0.006,
                     lightIntensity: 0.5,
                     saturation: 1.1,
                   ),

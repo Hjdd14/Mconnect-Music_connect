@@ -9,7 +9,7 @@
 | 项目 | 值 |
 |------|-----|
 | 名称 | Mconnect |
-| 版本 | 1.7.0+26 |
+| 版本 | 1.7.1+27 |
 | Application ID | com.mconnect.mconnect |
 | 技术栈 | Flutter 3.47.5 / Dart 3.13.4 |
 | 平台 | Android（主）+ Windows 桌面端口（`windows/`，含自研原生悬浮歌词窗口与 Inno Setup 安装器） |

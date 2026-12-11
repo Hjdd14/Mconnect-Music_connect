@@ -12,6 +12,7 @@ import '../../../../core/desktop/desktop_song_table.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
+import '../../../../l10n/l10n.dart';
 import '../../../../models/song.dart';
 import '../../../comments/presentation/widgets/comment_entry_button.dart';
 import '../../../download/presentation/widgets/download_button.dart';
@@ -20,6 +21,7 @@ import '../providers/player_provider.dart';
 import '../widgets/lyrics_display.dart';
 import '../widgets/playback_options_sheet.dart';
 import '../widgets/quality_bottom_sheet.dart';
+import '../widgets/volume_control.dart';
 
 /// Immersive desktop now-playing page (`/player`).
 ///
@@ -68,7 +70,14 @@ class _PlayerDesktopPageState extends ConsumerState<PlayerDesktopPage> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
+      // forceOpaque: /player is a pushed route, so the thing behind this wash
+      // is the shell's *content* (sidebar, "我喜欢" heading, the list), not the
+      // wallpaper. The Mica branch is right for the shell and wrong here — it
+      // turned the immersive page into a 45%-transparent window onto the page
+      // underneath (user screenshot, 2026-12-11). The OS material stays on for
+      // the shell; this route simply refuses to let it through.
       body: DesktopAmbientBackground(
+        forceOpaque: true,
         child: DesktopPageScaffold(
           title: '正在播放',
           subtitle: song == null
@@ -222,20 +231,24 @@ class _PlayerDesktopPageState extends ConsumerState<PlayerDesktopPage> {
     setState(() => _seekValue = value * duration.inMilliseconds);
   }
 
-  void _onSeekEnd(double value) {
+  Future<void> _onSeekEnd(double value) async {
     final duration = ref.read(playerProvider).duration;
+    if (duration.inMilliseconds <= 0) {
+      setState(() => _seeking = false);
+      return;
+    }
+    // Keep the dragged position until the seek has actually landed. Clearing
+    // `_seeking` before awaiting snapped the thumb back to the old position for
+    // one frame (the bar had already been fixed for exactly this).
     setState(() {
-      _seeking = false;
+      _seeking = true;
       _seekValue = value * duration.inMilliseconds;
     });
-    if (duration.inMilliseconds <= 0) return;
-    unawaited(
-      ref
-          .read(playerProvider.notifier)
-          .seek(
-            Duration(milliseconds: (value * duration.inMilliseconds).round()),
-          ),
-    );
+    await ref
+        .read(playerProvider.notifier)
+        .seek(Duration(milliseconds: (value * duration.inMilliseconds).round()));
+    if (!mounted) return;
+    setState(() => _seeking = false);
   }
 }
 
@@ -370,7 +383,7 @@ class _NowPlayingColumn extends ConsumerWidget {
                       quality.displayNameFor(song.platform),
                       style: DesktopText.caption.copyWith(
                         color: scheme.primary,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     Icon(
@@ -471,6 +484,20 @@ class _NowPlayingColumn extends ConsumerWidget {
                     : scheme.primary,
               ),
             ),
+          ],
+        ),
+        const SizedBox(height: DesktopSpacing.sm),
+        // 沉浸页与右侧面板同一形态：滑条常驻（这里没有 hover 这回事）。
+        Row(
+          children: [
+            Text(
+              context.l10n.playerVolume,
+              style: DesktopText.caption.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const Spacer(),
+            VolumeControl.expanded(sliderWidth: 180),
           ],
         ),
       ],
