@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:mconnect/core/design/design_style.dart';
+import 'package:mconnect/core/design/design_tokens.dart';
 import 'package:mconnect/core/theme/app_background.dart';
 import 'package:mconnect/core/theme/app_background_provider.dart';
+import 'package:mconnect/core/theme/app_theme.dart';
 
 void main() {
   late Directory tempDir;
@@ -538,7 +541,7 @@ void main() {
       // `InheritedLiquidGlass.of` and `LiquidGlassScope.of` both return null when
       // no `LiquidGlassWidgets.wrap` is present, so the player route must render
       // under a plain `MaterialApp` without throwing — which is also what keeps
-      // `UiStyle.material` working.
+      // `DesignStyle.flat` working.
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -579,6 +582,9 @@ class _PlayerGlassTestApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      // The route only paints its liquid layer under the glass style; the flat
+      // style is an opaque plate by design (see PlayerGlassRouteSurface).
+      theme: withDesignTokens(AppTheme.light(), DesignStyle.glass),
       home: PlayerGlassRouteSurface(
         imageBuilder: (_) => const ColoredBox(
           key: Key('fake-player-background-image'),

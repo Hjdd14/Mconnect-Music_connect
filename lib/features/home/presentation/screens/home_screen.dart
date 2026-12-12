@@ -9,7 +9,12 @@ import '../../../library/presentation/screens/library_screen.dart';
 import '../../../discovery/presentation/screens/discovery_screen.dart';
 import '../../../download/presentation/screens/download_page.dart';
 import '../../../player/presentation/widgets/mini_player_bar.dart';
+import '../../../../core/platform/haptics.dart';
 import '../../../../core/router/app_router.dart' show TabHostScope;
+import '../../../../core/widgets/tab_scroll_to_top.dart';
+import '../../../../core/design/animation_preference.dart';
+import '../../../../core/design/design_tokens.dart';
+import '../../../../core/design/motion_scheme.dart';
 import '../../../../core/theme/ui_style_provider.dart';
 import '../../../../core/widgets/app_bottom_nav_bar.dart';
 import '../../../../core/widgets/miuix_bottom_stack.dart';
@@ -40,6 +45,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   int get _tabCount => _activeScreenFactories.length;
 
+  /// Tabs whose page takes part in "tap the current tab again to go back to the
+  /// top" (R5).
+  ///
+  /// Search and 发现 are wired in this batch: both are long, vertical lists where
+  /// the gesture saves a real amount of dragging. 资料库 and 下载 are **not**
+  /// wired: 资料库 is a short fixed menu (its list fits one screen), and 下载's
+  /// list is owned by an [AppScrollbar] inside a page that also has no
+  /// page-level scroll position worth restoring — a tick there would be a no-op
+  /// pretending to be a feature. Adding either later is one entry here plus the
+  /// mixin on the page.
+  static const Set<int> tabsWithScrollToTop = {0, 1};
+
+  /// Bumped on every re-tap; pages listen through [TabScrollToTopScope].
+  final ValueNotifier<int> _scrollToTopTick = ValueNotifier<int>(0);
+
+  /// One controller per scroll-to-top tab, so two tabs can never fight over a
+  /// single [PrimaryScrollController] (that would attach one controller to two
+  /// scroll views and assert).
+  final Map<int, ScrollController> _tabScrollControllers = {};
+
+  ScrollController _scrollControllerFor(int i) =>
+      _tabScrollControllers.putIfAbsent(i, ScrollController.new);
+
   @override
   void initState() {
     super.initState();
@@ -51,20 +79,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void dispose() {
     _tabDebounce?.cancel();
     _pageController.dispose();
+    for (final controller in _tabScrollControllers.values) {
+      controller.dispose();
+    }
+    _scrollToTopTick.dispose();
     super.dispose();
   }
+
+  /// Whether the first location sync has happened.
+  ///
+  /// The first sync is a jump (a deep link or a cold start must not animate from
+  /// tab 0). Every later sync animates: `_setTab` changes the location *before*
+  /// it animates, and when that rebuild replaces this State the incoming one
+  /// used to `jumpToPage` and swallow the whole tab animation — the page simply
+  /// appeared. With a flag per state, a replaced state still animates because
+  /// nothing has been synced yet in its lifetime.
+  bool _didSyncLocation = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final tabParam = GoRouterState.of(context).uri.queryParameters['tab'];
     final tab = int.tryParse(tabParam ?? '') ?? 0;
-    if (tab >= 0 && tab < _tabCount && tab != _currentIndex) {
-      _currentIndex = tab;
-      if (_pageController.hasClients) {
-        _pageController.jumpToPage(tab);
+    if (tab < 0 || tab >= _tabCount) return;
+    if (!_didSyncLocation) {
+      _didSyncLocation = true;
+      if (tab != _currentIndex) {
+        _currentIndex = tab;
+        if (_pageController.hasClients) _pageController.jumpToPage(tab);
       }
+      return;
     }
+    if (tab == _currentIndex) return;
+    _currentIndex = tab;
+    if (!_pageController.hasClients) return;
+    if (prefersReducedMotion(context)) {
+      _pageController.jumpToPage(tab);
+      return;
+    }
+    final motion = MotionScheme.of(context);
+    _pageController.animateToPage(
+      tab,
+      duration: motion.tabSwitch,
+      curve: motion.curve,
+    );
   }
 
   void _setTab(int i, {bool animate = true}) {
@@ -73,11 +131,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final location = i == 0 ? '/' : '/?tab=$i';
     context.go(location);
     if (!_pageController.hasClients) return;
-    if (animate) {
+    if (animate && !prefersReducedMotion(context)) {
+      // Style-driven: glass takes slightly longer and uses the emphasized
+      // curve, flat is shorter. The page change itself is unchanged.
+      final motion = MotionScheme.of(context);
       _pageController.animateToPage(
         i,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
+        duration: motion.tabSwitch,
+        curve: motion.curve,
       );
     } else {
       _pageController.jumpToPage(i);
@@ -88,6 +149,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _tabDebounce?.cancel();
     _tabDebounce = Timer(const Duration(milliseconds: 80), () {
       if (!mounted) return;
+      // Selection feedback for both branches: switching tabs and re-tapping the
+      // current one are both "a choice was made".
+      AppHaptics.select(context);
+      if (i == _currentIndex) {
+        // A second tap on the tab you are already on means "take me back to the
+        // top". No navigation happens: this is an event, not a route change.
+        _scrollToTopTick.value += 1;
+        return;
+      }
       _setTab(i);
     });
   }
@@ -99,13 +169,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _screenFor(int i) {
-    return _screenCache.putIfAbsent(
-      i,
-      () => KeyedSubtree(
+    return _screenCache.putIfAbsent(i, () {
+      final page = KeyedSubtree(
         key: PageStorageKey('tab_$i'),
         child: _activeScreenFactories[i]!(),
-      ),
-    );
+      );
+      // The scope is above every tab so a future page can opt in without
+      // touching this file; only the listed tabs get the primary controller.
+      final scoped = TabScrollToTopScope(tick: _scrollToTopTick, child: page);
+      if (!tabsWithScrollToTop.contains(i)) return scoped;
+      return PrimaryScrollController(
+        controller: _scrollControllerFor(i),
+        child: scoped,
+      );
+    });
   }
 
   @override
@@ -174,7 +251,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               page = _pageController.page ?? page;
             }
             final delta = (page - i).abs().clamp(0.0, 1.0);
-            final scale = 1.0 - (delta * 0.035);
+            // Glass settles a little deeper so the page reads as a sheet of
+            // material; flat keeps the original 3.5 % depth.
+            final depth =
+                Theme.of(context).extension<DesignTokens>()?.glass == true
+                ? 0.06
+                : 0.035;
+            final scale = 1.0 - (delta * depth);
             final translate = 18.0 * delta;
             return Transform.translate(
               offset: Offset(0, translate),

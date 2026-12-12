@@ -34,7 +34,7 @@ abstract final class AppMotion {
   /// The constants that used to drive the outgoing page (`outgoingSlide`,
   /// `outgoingFade`, `depthScale`) and the incoming fade were removed with it, so
   /// no dead motion vocabulary is left behind suggesting they still apply.
-  static const double incomingSlide = 0.06;
+  static const double incomingSlide = 0.12;
 
   /// Duration used by tab indicator animations (阶段 B).
   static const Duration tabIndicator = Duration(milliseconds: 200);

@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
+import '../design/glass_surface.dart';
 import '../platform/platform_utils.dart';
 
 /// The four destinations the Miuix bottom bar exposes.
@@ -103,15 +104,15 @@ class FloatingGlassNavBar extends StatelessWidget {
   /// present without depending on package internals.
   static const Key glassKey = Key('floating-glass-nav-bar-glass');
 
+  /// Retired: the glass branch used to draw its own 1 dp stroke on the full
+  /// box, which landed outside the capsule the package actually paints. Kept as
+  /// a constant so a stale test reference fails loudly instead of silently
+  /// matching something else.
+  @Deprecated('the package rim is the only edge; no custom stroke is drawn')
+  static const Key glassStrokeKey = Key('floating-glass-nav-bar-glass-stroke');
+
   /// Key on the opaque/degraded branch.
   static const Key opaqueKey = Key('floating-glass-nav-bar-opaque');
-
-  /// Key on the glass branch's 1 dp stroke.
-  ///
-  /// The stroke lives in a [DecoratedBox] with [DecorationPosition.foreground]:
-  /// painted behind the glass it would be dimmed by the refraction until it
-  /// disappeared, which is why it cannot simply be part of the shadow box.
-  static const Key glassStrokeKey = Key('floating-glass-nav-bar-glass-stroke');
 
   /// Key on the glass branch's drop shadow.
   static const Key glassShadowKey = Key('floating-glass-nav-bar-glass-shadow');
@@ -231,36 +232,49 @@ class FloatingGlassNavBar extends StatelessWidget {
     // selected tab without letting them vanish on a bright patch.
     final unselectedColor = colorScheme.onSurface.withValues(alpha: 0.72);
 
+    // ## Why this surface does **not** take a backdrop slot
+    //
+    // [GlassSurface] is the shared material wrapper for every functional glass
+    // layer, and normally it owns the blur. Here it must not: `GlassTabBar`
+    // already renders the bar's one and only glass layer at
+    // `GlassQuality.standard` (a raw `BackdropFilterLayer`, see the coupling
+    // note below). A blur `GlassSurface` on top would sample that layer a
+    // second time — two full-scene reads for one 52 dp capsule — and the home
+    // screen would carry **three** backdrops (bar ×2 + mini player) instead of
+    // the budgeted two.
+    //
+    // So the surface is mounted with `blurOverride: false`: it still owns the
+    // clip radius, the shadow ([glassShadowKey]) and the repaint boundary, while
+    // the backdrop itself stays the package's single layer. The bar therefore
+    // contributes zero `GlassSurface` reservations, which is what the home
+    // stack's budget test asserts.
     return SizedBox(
       key: glassKey,
       height: height,
-      child: DecoratedBox(
+      child: GlassSurface(
         key: glassShadowKey,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          // Same shadow as the opaque branch below: the two paths must read as
-          // the same object, one of them merely translucent.
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x1A000000),
-              blurRadius: 12,
-              spreadRadius: 0,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: DecoratedBox(
-          key: glassStrokeKey,
-          // Foreground, not background: the glass is translucent, so a stroke
-          // painted *behind* it is dimmed by the refraction until it reads as a
-          // dirty edge rather than a line. Matches the opaque branch's 1 dp
-          // outlineVariant stroke.
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: colorScheme.outlineVariant, width: 1),
+        blurOverride: false,
+        // The package paints its own fill and rim underneath; a tint here would
+        // stack a second wash on top of them.
+        tint: Colors.transparent,
+        rim: false,
+        borderRadius: BorderRadius.circular(radius),
+        // Same shadow as the opaque branch below: the two paths must read as
+        // the same object, one of them merely translucent.
+        shadows: const [
+          BoxShadow(
+            color: Color(0x1A000000),
+            blurRadius: 12,
+            spreadRadius: 0,
+            offset: Offset(0, 4),
           ),
-          child: GlassTabBar.bottom(
+        ],
+        // No extra stroke here: GlassTabBar.bottom paints the capsule inset
+        // inside this box and draws its own rim. A 1 dp border on the full box
+        // lands outside the visible capsule and reads as a second, larger
+        // outline (reported 2026-12-12 with a screenshot). The package rim is
+        // the only edge.
+        child: GlassTabBar.bottom(
             // The public constructors assert `selectedIndex` is in range; a stale
             // index from a hot-reload or a shorter destination list would crash the
             // whole shell, so clamp instead of trusting the caller.
@@ -304,7 +318,6 @@ class FloatingGlassNavBar extends StatelessWidget {
             unselectedIconColor: unselectedColor,
             indicatorColor: colorScheme.secondaryContainer,
           ),
-        ),
       ),
     );
   }

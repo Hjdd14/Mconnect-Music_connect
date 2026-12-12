@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../../../core/design/animation_preference.dart';
+
 /// Skeleton list shown while a search is in flight.
 ///
 /// The search page used to show a bare `CircularProgressIndicator`, which reads
@@ -17,7 +19,7 @@ class SearchResultsSkeleton extends StatelessWidget {
     final highlight = Theme.of(context).colorScheme.surfaceContainerLow;
     // A skeleton is decoration. Users who asked the OS to remove animations
     // must not get a 1.5 s shimmer sweep, so that case renders static blocks.
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = prefersReducedMotion(context);
 
     final list = ListView.builder(
       key: const Key('search-results-skeleton'),

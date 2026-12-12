@@ -12,6 +12,10 @@ import '../../features/player/presentation/widgets/quality_bottom_sheet.dart';
 import '../../features/player/presentation/widgets/volume_control.dart';
 import '../../l10n/l10n.dart';
 import '../../models/song.dart';
+import '../design/components/app_button.dart';
+import '../design/components/app_slider.dart';
+import '../design/components/app_surface.dart';
+import '../design/design_tokens.dart';
 import '../router/player_route.dart';
 import 'desktop_empty_state.dart';
 import 'desktop_network_image.dart';
@@ -28,16 +32,15 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
         ref.watch(desktopPanelTabProvider) ?? DesktopPanelTab.nowPlaying;
     final song = ref.watch(playerProvider.select((s) => s.currentSong));
 
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow.withValues(alpha: 0.86),
-        borderRadius: DesktopRadii.xlAll,
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.42),
-        ),
-        boxShadow: DesktopShadows.panel,
-      ),
-      clipBehavior: Clip.antiAlias,
+    // The panel is a *page-level block*, so it takes the shared `panel` role:
+    // the token's sheet radius, the token's fill (translucent in glass) and the
+    // token's shadow. `blur: false` on purpose — this is a content layer, and
+    // the two backdrops the app allows belong to the navigation capsule and the
+    // mini player.
+    return AppSurface(
+      role: AppSurfaceRole.panel,
+      blur: false,
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
           Padding(
@@ -118,13 +121,16 @@ class _PanelTabs extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final tokens = DesignTokens.of(context);
+    // Segmented-control *appearance* (a capsule track with a capsule thumb),
+    // built from the token radius/fill/duration. The structure stays the same —
+    // three equal cells, one InkWell each — so the hit areas and the "tap a tab
+    // to switch" behaviour do not change.
+    final radius = BorderRadius.circular(tokens.pillRadius);
     return Container(
       height: 34,
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        borderRadius: DesktopRadii.smAll,
-      ),
+      decoration: BoxDecoration(color: tokens.overlay, borderRadius: radius),
       child: Row(
         children: [
           for (final item in DesktopPanelTab.values)
@@ -132,22 +138,21 @@ class _PanelTabs extends ConsumerWidget {
               child: InkWell(
                 onTap: () =>
                     ref.read(desktopPanelTabProvider.notifier).state = item,
-                borderRadius: DesktopRadii.smAll,
+                borderRadius: radius,
                 child: AnimatedContainer(
-                  duration: DesktopDurations.hover,
+                  duration: tokens.fast,
+                  curve: tokens.standardCurve,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: item == tab ? scheme.surface : Colors.transparent,
-                    borderRadius: DesktopRadii.smAll,
-                    boxShadow: item == tab
-                        ? const [
-                            BoxShadow(
-                              color: Color(0x14000000),
-                              blurRadius: 3,
-                              offset: Offset(0, 1),
-                            ),
-                          ]
-                        : null,
+                    // A near-opaque thumb on a translucent track: the selected
+                    // segment has to read as *raised*, which a 55 % fill over a
+                    // 72 % track would not.
+                    color: item == tab
+                        ? (tokens.glass
+                              ? tokens.surface.withValues(alpha: 0.92)
+                              : tokens.surface)
+                        : Colors.transparent,
+                    borderRadius: radius,
                   ),
                   child: Text(
                     item.label,
@@ -265,7 +270,9 @@ class _NowPlayingState extends ConsumerState<_NowPlaying> {
             children: [
               InkWell(
                 onTap: () => showQualitySheet(context),
-                borderRadius: DesktopRadii.smAll,
+                borderRadius: BorderRadius.circular(
+                  DesignTokens.of(context).pillRadius,
+                ),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: DesktopSpacing.sm,
@@ -273,7 +280,9 @@ class _NowPlayingState extends ConsumerState<_NowPlaying> {
                   ),
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: 0.1),
-                    borderRadius: DesktopRadii.smAll,
+                    borderRadius: BorderRadius.circular(
+                      DesignTokens.of(context).pillRadius,
+                    ),
                   ),
                   child: Text(
                     quality.displayNameFor(song.platform),
@@ -302,7 +311,7 @@ class _NowPlayingState extends ConsumerState<_NowPlaying> {
             ],
           ),
           const SizedBox(height: DesktopSpacing.md),
-          Slider(
+          AppSlider(
             value: _seeking
                 ? (duration.inMilliseconds > 0
                       ? (_seekValue / duration.inMilliseconds).clamp(0.0, 1.0)
@@ -425,10 +434,14 @@ class _NowPlayingState extends ConsumerState<_NowPlaying> {
             ],
           ),
           const SizedBox(height: DesktopSpacing.sm),
-          OutlinedButton.icon(
+          // `expand` keeps the full-width action the `OutlinedButton.icon` had
+          // (the column stretches its children).
+          AppButton(
+            variant: AppButtonVariant.outline,
+            expand: true,
+            label: '沉浸播放',
+            icon: Icons.open_in_full,
             onPressed: () => pushPlayerOnce(context),
-            icon: const Icon(Icons.open_in_full, size: 16),
-            label: const Text('沉浸播放'),
           ),
         ],
       ),
@@ -482,9 +495,10 @@ class _QueuePanel extends ConsumerWidget {
                 ),
               ),
               const Spacer(),
-              TextButton(
+              AppButton(
+                variant: AppButtonVariant.ghost,
+                label: '清空',
                 onPressed: () => notifier.clearQueue(),
-                child: const Text('清空'),
               ),
             ],
           ),
@@ -501,14 +515,19 @@ class _QueuePanel extends ConsumerWidget {
             itemBuilder: (context, index) {
               final song = queue[index];
               final selected = index == currentIndex;
+              final tokens = DesignTokens.of(context);
+              final radius = BorderRadius.circular(tokens.tileRadius);
               return Material(
+                // Same selected treatment as the sidebar rail and `AppChip`.
                 color: selected
-                    ? scheme.primary.withValues(alpha: 0.1)
+                    ? (tokens.glass
+                          ? scheme.primaryContainer.withValues(alpha: 0.78)
+                          : scheme.primaryContainer)
                     : Colors.transparent,
-                borderRadius: DesktopRadii.smAll,
+                borderRadius: radius,
                 child: InkWell(
                   onTap: () => notifier.playAtIndex(index),
-                  borderRadius: DesktopRadii.smAll,
+                  borderRadius: radius,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: DesktopSpacing.sm,
@@ -542,7 +561,7 @@ class _QueuePanel extends ConsumerWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: DesktopText.caption.copyWith(
                                   color: selected
-                                      ? scheme.primary
+                                      ? scheme.onPrimaryContainer
                                       : scheme.onSurface,
                                   fontWeight: selected
                                       ? FontWeight.w700

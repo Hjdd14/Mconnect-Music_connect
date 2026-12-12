@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mconnect/core/design/design_tokens.dart';
+import 'package:mconnect/core/design/glass_surface.dart';
+import 'package:mconnect/core/theme/app_theme.dart';
 import 'package:mconnect/core/theme/ui_style_provider.dart';
 import 'package:mconnect/core/widgets/miuix_bottom_layout.dart';
 import 'package:mconnect/features/player/presentation/providers/player_provider.dart';
@@ -18,7 +21,7 @@ const _song = Song(
 );
 
 class _UiStyle extends UiStyleNotifier {
-  _UiStyle() : super(initialStyle: UiStyle.miuix);
+  _UiStyle() : super(initialStyle: DesignStyle.glass);
 }
 
 /// Seeds a song plus an arbitrary playback position.
@@ -86,6 +89,8 @@ void main() {
     Duration position = Duration.zero,
     Duration duration = const Duration(seconds: 200),
     _Player? player,
+    bool? glassBlurOverride,
+    DesignStyle style = DesignStyle.glass,
   }) {
     return ProviderScope(
       overrides: [
@@ -95,9 +100,16 @@ void main() {
         ),
       ],
       child: MaterialApp(
+        theme: withDesignTokens(AppTheme.light(), style),
         home: Scaffold(
           body: Center(
-            child: SizedBox(width: 360, child: MiniPlayerBar(floating: true)),
+            child: SizedBox(
+              width: 360,
+              child: MiniPlayerBar(
+                floating: true,
+                glassBlurOverride: glassBlurOverride,
+              ),
+            ),
           ),
         ),
       ),
@@ -443,6 +455,98 @@ void main() {
       final resumed = ringProgress(tester);
       expect(resumed, closeTo(0.205, 0.01));
       expect(resumed, greaterThan(0.15), reason: '恢复后不得塌向 0');
+    });
+  });
+
+  group('the capsule is the shared GlassSurface', () {
+    setUp(GlassSurface.resetBudgetForTest);
+    tearDown(GlassSurface.resetBudgetForTest);
+
+    testWidgets('it hands the material spec to the surface, not to itself', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host());
+      await tester.pump();
+
+      final surface = tester.widget<GlassSurface>(find.byType(GlassSurface));
+      expect(
+        surface.sigma,
+        7,
+        reason:
+            'the player stays lighter than the nav capsule (token sigma 12)',
+      );
+      expect(
+        surface.borderRadius,
+        const BorderRadius.all(
+          Radius.circular(MiuixBottomLayout.playerHeight / 2),
+        ),
+      );
+      expect(surface.blurredKey, capsuleGlassBlurKey);
+      expect(
+        surface.blurOverride,
+        isNull,
+        reason: 'production must let the token + platform decide, not a seam',
+      );
+      // Null means "use the token default" (DefaultShadow.forStyle), i.e. the
+      // capsule no longer carries a hand-written shadow either.
+      expect(surface.shadows, isNull);
+      // No hand-rolled filter left in the widget tree.
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+
+    testWidgets('forcing the degraded branch removes the filter entirely', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(glassBlurOverride: false));
+      await tester.pump();
+
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.byKey(capsuleGlassBlurKey), findsNothing);
+      // The capsule still renders: degradation is a material change, never a
+      // missing control.
+      expect(find.byKey(capsuleProgressRingKey), findsOneWidget);
+      // Idle by default in this harness → the play glyph is the intact control.
+      expect(find.byIcon(Icons.play_circle_filled), findsOneWidget);
+    });
+
+    testWidgets('the surface honours the two-backdrop budget', (tester) async {
+      // Three forced surfaces stand in for "nav + player + one more": the first
+      // two reserve a backdrop, the third degrades to a tint. This is the
+      // assertion the budget constant is red→green against — lowering
+      // `GlassSurface.maxBackdrops` to 1 makes the *second* one degrade and this
+      // expectation fail.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: withDesignTokens(AppTheme.light(), DesignStyle.glass),
+          home: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < 3; i++)
+                  SizedBox(
+                    width: 200,
+                    height: 40,
+                    child: GlassSurface(
+                      blurOverride: true,
+                      blurredKey: ValueKey('budget-surface-$i'),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('budget-surface-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('budget-surface-1')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('budget-surface-2')),
+        findsNothing,
+        reason: 'the third surface must fall back to a tinted fill',
+      );
+      expect(GlassSurface.mountedBlurredSurfaces, GlassSurface.maxBackdrops);
     });
   });
 }

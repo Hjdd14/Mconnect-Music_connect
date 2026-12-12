@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassContainer, GlassQuality, LiquidGlassSettings;
 
+import '../design/design_tokens.dart';
 import 'app_background_provider.dart';
 
 const int appBackgroundMaxDecodeSide = 4096;
@@ -626,18 +627,77 @@ class PlayerGlassRouteSurface extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appBackgroundSettingsProvider);
-    final theme = Theme.of(context);
+    final tokens = DesignTokens.of(context);
     final imagePath = settings.enabled ? settings.imagePath : null;
     final hasImage =
         imagePath != null &&
         ref.watch(backgroundImageExistsProvider(imagePath));
-    final scrim = theme.brightness == Brightness.dark
-        ? AppColors.imageBase.withValues(alpha: 0.62)
-        : theme.colorScheme.surface.withValues(alpha: 0.68);
+
+    // ── Flat style: an opaque tonal plate, no liquid layer ──────────────────
+    //
+    // The redesign defines flat as **opaque tonal surfaces**, and this route is
+    // the one screen that used to force the liquid-glass shader on every device
+    // regardless of the style (the layer is standalone-safe, so it rendered even
+    // when `MconnectApp.buildGlassShell` had not installed a glass scope). It is
+    // now gated on the token bundle: with `glass == false` there is no
+    // `GlassContainer`, no shader and no blurred wallpaper copy — just the
+    // surface plate, which is both the flat material and the cheapest path.
+    //
+    // The two keys stay mounted so the route's geometry is identical in both
+    // styles and the existing backing/opacity assertions keep their subject.
+    if (!tokens.glass) {
+      // Flat style still honours the user's custom background: the wallpaper
+      // copy is blurred once (no backdrop sampling, no shader) and veiled by an
+      // almost-opaque surface, which is what makes body copy readable without a
+      // glass layer. Dropping the picture entirely would silently remove a
+      // feature the user configured, so only the *material* changes here.
+      final flatVeil = tokens.surface.withValues(alpha: 0.88);
+      return ColoredBox(
+        key: const Key('player-glass-route-base'),
+        color: tokens.surface,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Stack(
+            key: const Key('player-glass-route-surface'),
+            fit: StackFit.expand,
+            children: [
+              if (hasImage)
+                Positioned.fill(
+                  child: ImageFiltered(
+                    key: const Key('player-glass-background-blur'),
+                    imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: AppBackgroundImageLayer(
+                      settings: settings,
+                      positioned: false,
+                      imageBuilder: imageBuilder,
+                    ),
+                  ),
+                ),
+              if (hasImage)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      key: const Key('player-glass-route-scrim'),
+                      color: flatVeil,
+                    ),
+                  ),
+                ),
+              Positioned.fill(child: child),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Glass style: the veil alpha comes from the token bundle so the route and
+    // every functional glass layer share one definition of "how much surface
+    // sits over the artwork". The old pair (0.62 dark / 0.68 light) was tuned by
+    // hand and drifted from the sheet and the capsules.
+    final scrim = tokens.glassTint;
 
     return ColoredBox(
       key: const Key('player-glass-route-base'),
-      color: theme.colorScheme.surface,
+      color: tokens.surface,
       child: Material(
         // `liquid_glass_widgets` imports only `flutter/widgets.dart` and installs no
         // `Material` ancestor, while the app injects one only under
@@ -677,12 +737,17 @@ class PlayerGlassRouteSurface extends ConsumerWidget {
             // of a flat colour — the difference between this and the plain
             // `ImageFiltered` blur it replaces.
             //
-            // Standalone-safe: `InheritedLiquidGlass.of` and `LiquidGlassScope.of`
-            // both return null when no `LiquidGlassWidgets.wrap` ancestor exists, so
-            // this works on the player route regardless of the app's UI style. Its
-            // shader path also degrades internally when
-            // `ImageFilter.isShaderFilterSupported` is false (Windows, and the test
-            // environment), so no platform branch is needed here.
+            // Budget: this is the app's **third** glass surface, but it never
+            // shares a screen with the other two — `/player` is a full-screen
+            // root route, and the shell that mounts the navigation capsule and
+            // the mini player is covered while it is on top. So the "two
+            // backdrops per screen" rule still holds on every screen: at most
+            // {nav, mini player} on the shell, or {this layer} on the player.
+            //
+            // The style gate above is what keeps this layer off flat builds;
+            // within the glass style the package still degrades internally when
+            // `ImageFilter.isShaderFilterSupported` is false (Windows, and the
+            // test environment).
             Positioned.fill(
               child: IgnorePointer(
                 child: GlassContainer(

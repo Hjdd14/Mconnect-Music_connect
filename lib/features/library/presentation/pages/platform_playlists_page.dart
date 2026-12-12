@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../../core/design/components/app_empty_state.dart';
+import '../../../../core/design/components/app_notice.dart';
 import '../../../../core/share/share_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
@@ -12,7 +14,6 @@ import '../../../../core/transfer/transfer_format.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
-import '../../../../core/widgets/inline_notice.dart';
 import '../../../../core/widgets/song_cover.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../models/platform_type.dart';
@@ -510,7 +511,9 @@ class _PlatformPlaylistsPageState extends ConsumerState<PlatformPlaylistsPage>
           final isLoading = state.isLoadingFor(platform);
 
           if (isLoading && playlists.isEmpty) {
-            return const AsyncStateView.loading();
+            // A list's first frame is rows, not an unknown: the skeleton keeps
+            // the rhythm the content will arrive in.
+            return const AsyncStateView.loading(skeleton: true);
           }
           if (error != null && playlists.isEmpty) {
             return AsyncStateView.error(
@@ -522,7 +525,9 @@ class _PlatformPlaylistsPageState extends ConsumerState<PlatformPlaylistsPage>
             );
           }
           if (playlists.isEmpty) {
-            return AsyncStateView.empty(title: l.libraryPlaylistsEmpty);
+            // Section-level empty state: `AppEmptyState` puts the shared copy on
+            // a bounded plate instead of leaving a bare centred column.
+            return AppEmptyState(title: l.libraryPlaylistsEmpty);
           }
           return Column(
             children: [
@@ -533,7 +538,7 @@ class _PlatformPlaylistsPageState extends ConsumerState<PlatformPlaylistsPage>
                   // Shared notice surface instead of a bare red `Text`: this is
                   // the same 「有旧数据 + 这次刷新失败」 situation every other page
                   // draws with `InlineNotice`.
-                  child: InlineNotice(message: error, tone: NoticeTone.error),
+                  child: AppNotice(message: error, tone: NoticeTone.error),
                 ),
               Expanded(
                 child: RefreshIndicator(
@@ -668,7 +673,7 @@ class _MyPlaylistsTab extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final l = context.l10n;
     if (state.isLoading && state.playlists.isEmpty) {
-      return const AsyncStateView.loading();
+      return const AsyncStateView.loading(skeleton: true);
     }
     if (state.error != null && state.playlists.isEmpty) {
       return AsyncStateView.error(
@@ -678,7 +683,7 @@ class _MyPlaylistsTab extends StatelessWidget {
       );
     }
     if (state.playlists.isEmpty) {
-      return AsyncStateView.empty(title: l.libraryMyPlaylistsEmpty);
+      return AppEmptyState(title: l.libraryMyPlaylistsEmpty);
     }
     return Column(
       children: [
@@ -687,7 +692,7 @@ class _MyPlaylistsTab extends StatelessWidget {
         if (state.error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: InlineNotice(message: state.error!, tone: NoticeTone.error),
+            child: AppNotice(message: state.error!, tone: NoticeTone.error),
           ),
         Expanded(
           child: RefreshIndicator(

@@ -84,7 +84,7 @@ class MiuixBottomLayout {
   /// under Material too, where the bar is a flush 80 dp `NavigationBar` with no
   /// outer margin — so the player sat 16 dp *inside* an opaque bar and its lower
   /// part was painted over.
-  static double playerBottomInsetFor(BuildContext context, UiStyle style) =>
+  static double playerBottomInsetFor(BuildContext context, DesignStyle style) =>
       style == UiStyle.material
       ? materialNavBarHeight +
             playerGap // 80 + 8 = 88
@@ -103,7 +103,7 @@ class MiuixBottomLayout {
   /// content can account for it here rather than at every call site.
   static double contentInsetFor(
     BuildContext context,
-    UiStyle style, {
+    DesignStyle style, {
     required bool hasNavBar,
   }) {
     return playerBottomInsetFor(context, style) + playerHeight;

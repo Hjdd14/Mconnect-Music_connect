@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mconnect/core/design/components/app_empty_state.dart';
 import 'package:mconnect/core/widgets/song_row.dart';
 import 'package:mconnect/features/player/presentation/pages/queue_page.dart';
 import 'package:mconnect/features/player/presentation/providers/player_provider.dart';
@@ -77,6 +78,9 @@ void main() {
 
       expect(find.text('队列是空的'), findsOneWidget);
       expect(find.text('播放歌曲，或在歌曲菜单里选「加入播放队列」'), findsOneWidget);
+      // The material moved to the shared empty state (token plate, no retry);
+      // the copy above is unchanged on purpose — it is the user-facing contract.
+      expect(find.byType(AppEmptyState), findsOneWidget);
       // 没有队列就没有可清空的东西，入口不该出现（否则是个必然失败的按钮）。
       expect(find.byTooltip('清空队列'), findsNothing);
       expect(find.byType(ReorderableListView), findsNothing);

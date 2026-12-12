@@ -10,7 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../../../core/design/components/app_slider.dart';
+import '../../../../core/design/design_tokens.dart';
 import '../../../../core/diagnostics/diagnostics_service.dart';
+import '../../../../core/platform/haptics.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../models/platform_type.dart';
 import '../../../../models/song.dart';
@@ -141,6 +144,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// the bug this guards.
   static const double _nonLyricsColumnHeight = 470;
 
+  /// Press/focus ink alpha for the circular play button.
+  ///
+  /// 14 % is the same strength [AppButton] uses for its press overlay, so the
+  /// brand disc does not invent a second feedback language. In the glass style the
+  /// ink is [DesignTokens.glassHighlight] instead — that is the style's own
+  /// "light on glass" colour, and a white overlay is what a glass surface expects.
+  static const double _playOverlayAlpha = 0.14;
+
   /// Height for the lyrics panel so the whole column fits [availableHeight].
   ///
   /// `artworkSize` is the floor rather than a fixed number, because the panel must
@@ -195,6 +206,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final notifier = ref.read(playerProvider.notifier);
     final position = _position;
     final duration = _duration;
+    final scheme = Theme.of(context).colorScheme;
+    final tokens = DesignTokens.of(context);
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -238,6 +251,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     ? Colors.red
                     : null,
                 onPressed: () async {
+                  AppHaptics.tap(context);
                   final result = await ref
                       .read(likesProvider.notifier)
                       .toggleLike(song);
@@ -260,6 +274,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             const VolumeControlButton(iconSize: 20, compact: true),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert),
+              // "Menu opened" feedback. The app's *long-press* song menu lives in
+              // the shared `showSongActionsMenu` entry point
+              // (core/share/song_actions.dart), which is not part of this batch;
+              // the one menu this screen owns opens on tap, and it gets the same
+              // selection click so both menus feel alike.
+              onOpened: () => AppHaptics.select(context),
               onSelected: (value) {
                 if (song == null) return;
                 switch (value) {
@@ -418,13 +438,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                         ),
                                         height: lyricsHeight,
                                         width: double.infinity,
+                                        // Kept as a hand-rolled translucent box on
+                                        // purpose: this panel sits *over the app
+                                        // background*, and the flattened surface
+                                        // (`AppSurface` panel) is opaque in the flat
+                                        // style — that would cut the wallpaper out of
+                                        // the rectangle the app keeps transparent.
                                         decoration: BoxDecoration(
                                           color: Theme.of(context)
                                               .colorScheme
                                               .surfaceContainerHighest
                                               .withValues(alpha: 0.42),
                                           borderRadius: BorderRadius.circular(
-                                            8,
+                                            tokens.tileRadius,
                                           ),
                                         ),
                                         clipBehavior: Clip.antiAlias,
@@ -579,8 +605,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                               ),
                             ),
                             const SizedBox(height: 20),
-                            // Progress bar
-                            Slider(
+                            // Progress bar. `AppSlider` is the shared skin
+                            // (48 dp row, 4 dp track, token colours); the callbacks
+                            // and the `duration == 0 -> max 1` guard are unchanged.
+                            AppSlider(
                               value: duration.inMilliseconds > 0
                                   ? position.inMilliseconds.toDouble().clamp(
                                       0,
@@ -654,18 +682,27 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                     Icons.skip_previous,
                                     size: 32,
                                   ),
-                                  onPressed: notifier.skipToPrevious,
+                                  onPressed: () {
+                                    AppHaptics.tap(context);
+                                    notifier.skipToPrevious();
+                                  },
                                 ),
                                 AnimatedScale(
                                   scale: isPlaying ? 1.0 : 0.9,
                                   duration: const Duration(milliseconds: 200),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary,
-                                    ),
+                                  // The circular disc stays (it is the brand
+                                  // element). It used to be a bare
+                                  // `Container(shape: circle, color: primary)`
+                                  // around an IconButton, which meant the ink was
+                                  // painted on the page behind the disc and the
+                                  // press read as Material's default white splash.
+                                  // A `Material` with the same circle gives the ink
+                                  // a plane *on* the disc, and the overlay/focus
+                                  // colours now come from the tokens.
+                                  child: Material(
+                                    color: scheme.primary,
+                                    shape: const CircleBorder(),
+                                    clipBehavior: Clip.antiAlias,
                                     child: isTransitioning
                                         ? const SizedBox(
                                             width: 52,
@@ -682,23 +719,40 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                             tooltip: isPlaying
                                                 ? context.l10n.playerPause
                                                 : context.l10n.playerPlay,
+                                            style: IconButton.styleFrom(
+                                              overlayColor: tokens.glass
+                                                  ? tokens.glassHighlight
+                                                  : scheme.onPrimary.withValues(
+                                                      alpha: _playOverlayAlpha,
+                                                    ),
+                                              focusColor: scheme.onPrimary
+                                                  .withValues(alpha: 0.18),
+                                              highlightColor: scheme.onPrimary
+                                                  .withValues(
+                                                    alpha: _playOverlayAlpha,
+                                                  ),
+                                            ),
                                             icon: Icon(
                                               isPlaying
                                                   ? Icons.pause
                                                   : Icons.play_arrow,
                                               size: 36,
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onPrimary,
+                                              color: scheme.onPrimary,
                                             ),
-                                            onPressed: notifier.togglePlay,
+                                            onPressed: () {
+                                              AppHaptics.tap(context);
+                                              unawaited(notifier.togglePlay());
+                                            },
                                           ),
                                   ),
                                 ),
                                 IconButton(
                                   tooltip: context.l10n.playerNext,
                                   icon: const Icon(Icons.skip_next, size: 32),
-                                  onPressed: notifier.skipToNext,
+                                  onPressed: () {
+                                    AppHaptics.tap(context);
+                                    notifier.skipToNext();
+                                  },
                                 ),
                                 IconButton(
                                   tooltip: context.l10n.playerRepeat,

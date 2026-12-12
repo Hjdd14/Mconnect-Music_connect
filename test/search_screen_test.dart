@@ -46,7 +46,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1));
       expect(container.read(searchQueryProvider), '周杰伦');
 
-      await tester.tap(find.byIcon(Icons.clear));
+      // The clear affordance belongs to `AppSearchField` now, and it uses
+      // Icons.close rather than the old Icons.clear; the tooltip is the stable
+      // handle ('清除输入').
+      await tester.tap(find.byTooltip('清除输入'));
       await tester.pump();
       expect(container.read(searchQueryProvider), isEmpty);
     },

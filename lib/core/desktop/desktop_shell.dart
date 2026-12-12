@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'desktop_ambient_background.dart';
 import 'desktop_command_bar.dart';
+import 'desktop_density.dart';
 import 'desktop_shortcuts.dart';
 import 'desktop_now_playing_panel.dart';
 import 'desktop_page_surface.dart';
@@ -58,6 +59,9 @@ class DesktopShell extends ConsumerWidget {
     final showPanel =
         panelTab != null && width >= DesktopShellPolicy.mediumBreakpoint;
     final compactPlayer = width < DesktopShellPolicy.mediumBreakpoint;
+    final panelWidth = ref.watch(
+      desktopDensityProvider.select((s) => s.panelWidth),
+    );
 
     return MediaQuery(
       data: media.copyWith(size: correctedSize),
@@ -103,11 +107,23 @@ class DesktopShell extends ConsumerWidget {
                             child: showPanel
                                 ? Padding(
                                     padding: const EdgeInsets.only(
-                                      left: DesktopSpacing.sm,
+                                      left: DesktopSpacing.xs,
                                     ),
-                                    child: SizedBox(
-                                      width: DesktopShellPolicy.nowPlayingWidth,
-                                      child: const DesktopNowPlayingPanel(),
+                                    child: Row(
+                                      children: [
+                                        _PanelResizeHandle(
+                                          width: panelWidth,
+                                          onChanged: (value) => ref
+                                              .read(
+                                                desktopDensityProvider.notifier,
+                                              )
+                                              .setPanelWidth(value),
+                                        ),
+                                        SizedBox(
+                                          width: panelWidth,
+                                          child: const DesktopNowPlayingPanel(),
+                                        ),
+                                      ],
                                     ),
                                   )
                                 : const SizedBox(width: 0, height: 0),
@@ -120,6 +136,57 @@ class DesktopShell extends ConsumerWidget {
                   ],
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 6 dp drag strip between the content plate and the now-playing panel.
+///
+/// The panel used to be a fixed 340 dp; dragging it is the desktop-native way to
+/// say "give the lyrics more room". The width lives in the density provider so
+/// it survives restarts with the density choice.
+class _PanelResizeHandle extends StatefulWidget {
+  final double width;
+  final ValueChanged<double> onChanged;
+
+  const _PanelResizeHandle({required this.width, required this.onChanged});
+
+  @override
+  State<_PanelResizeHandle> createState() => _PanelResizeHandleState();
+}
+
+class _PanelResizeHandleState extends State<_PanelResizeHandle> {
+  bool _hovered = false;
+  double _dragStartWidth = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeLeftRight,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => _dragStartWidth = widget.width,
+        onHorizontalDragUpdate: (details) {
+          // Dragging left widens the panel (it sits on the right edge).
+          widget.onChanged(_dragStartWidth - details.delta.dx);
+        },
+        child: SizedBox(
+          width: DesktopSpacing.sm,
+          child: Center(
+            child: AnimatedContainer(
+              duration: DesktopDurations.hover,
+              width: 2,
+              height: double.infinity,
+              color: _hovered
+                  ? scheme.primary.withValues(alpha: 0.45)
+                  : Colors.transparent,
             ),
           ),
         ),

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_text.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
-import '../../../../core/widgets/async_state_view.dart';
+import '../../../../core/design/components/app_empty_state.dart';
 import '../../../../core/widgets/song_row.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../models/song.dart';
@@ -56,10 +56,16 @@ class QueuePage extends ConsumerWidget {
         ],
       ),
       body: queue.isEmpty
-          ? const AsyncStateView.empty(
-              title: '队列是空的',
-              message: '播放歌曲，或在歌曲菜单里选「加入播放队列」',
-              icon: Icons.queue_music,
+          // Same copy as before (the queue's own tests assert both lines); the
+          // material is now the shared empty state, which brings the token plate
+          // and keeps the "no retry, this is not a failure" contract in one place.
+          ? const Center(
+              child: AppEmptyState(
+                title: '队列是空的',
+                message: '播放歌曲，或在歌曲菜单里选「加入播放队列」',
+                icon: Icons.queue_music,
+                height: 260,
+              ),
             )
           // 一个滚动视图，而不是 `Column + Expanded(ReorderableListView)`。
           //

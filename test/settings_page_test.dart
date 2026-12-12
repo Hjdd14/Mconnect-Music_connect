@@ -157,7 +157,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
 
-    expect(find.text('v1.7.1'), findsOneWidget);
+    expect(find.text('v1.7.0'), findsOneWidget);
   });
 
   testWidgets('settings home exposes section entry points', (tester) async {
@@ -360,7 +360,9 @@ void main() {
       const ProviderScope(child: MaterialApp(home: SettingsAppearancePage())),
     );
 
-    expect(find.text('UI 风格'), findsOneWidget);
+    // The section heading was renamed when the two styles became complete
+// languages (flat / liquid glass) instead of Material/Miuix dialects.
+    expect(find.text('界面风格'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const Key('ui-style-tile')),
       220,
@@ -368,8 +370,8 @@ void main() {
     );
 
     expect(find.byKey(const Key('ui-style-tile')), findsOneWidget);
-    expect(find.text('Material 风格'), findsOneWidget);
-    expect(find.text('Miuix 风格'), findsOneWidget);
+    expect(find.text('扁平化'), findsOneWidget);
+    expect(find.text('液态玻璃'), findsOneWidget);
   });
 
   testWidgets(

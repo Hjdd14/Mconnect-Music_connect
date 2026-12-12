@@ -8,17 +8,17 @@ import 'package:mconnect/core/widgets/app_bottom_nav_bar.dart';
 /// this workflow, so its labels have to survive the two things that page has to
 /// survive as well: a locale change and a 200 % font scale.
 class _StubUiStyleNotifier extends UiStyleNotifier {
-  _StubUiStyleNotifier(UiStyle style) : super(initialStyle: style);
+  _StubUiStyleNotifier(DesignStyle style) : super(initialStyle: style);
 
   @override
-  Future<void> setStyle(UiStyle style) async {
+  Future<void> setStyle(DesignStyle style) async {
     state = state.copyWith(style: style);
   }
 }
 
 void main() {
   Widget wrap({
-    required UiStyle style,
+    required DesignStyle style,
     required Widget child,
     double textScale = 1.0,
     Locale? locale,
@@ -37,7 +37,7 @@ void main() {
     );
   }
 
-  for (final style in UiStyle.values) {
+  for (final style in DesignStyle.values) {
     testWidgets(
       '$style bottom bar renders its four labels at 200 % text scale',
       (tester) async {
@@ -73,7 +73,7 @@ void main() {
     // `appSupportedLocales`.)
     await tester.pumpWidget(
       wrap(
-        style: UiStyle.material,
+        style: DesignStyle.flat,
         locale: const Locale('zh'),
         child: AppBottomNavBar(selectedIndex: 0, onDestinationSelected: (_) {}),
       ),

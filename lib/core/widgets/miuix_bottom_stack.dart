@@ -86,7 +86,7 @@ class MiuixBottomStack extends StatelessWidget {
   /// function of its inputs, and so tests can lay out both styles without a
   /// container. The player's inset differs per style (80 + 8 under Material,
   /// 36 + 52 + 8 under Miuix).
-  final UiStyle style;
+  final DesignStyle style;
 
   const MiuixBottomStack({
     super.key,

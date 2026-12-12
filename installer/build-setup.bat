@@ -8,12 +8,12 @@ cd /d "%~dp0"
 set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
 set "RC=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\rc.exe"
 set "VCVARS=F:\VSstudio\VC\Auxiliary\Build\vcvars64.bat"
-set "OUT=%~dp0..\build\windows\x64\Mconnect-Setup-1.7.1.exe"
+set "OUT=%~dp0..\build\windows\x64\Mconnect-Setup-1.7.0.exe"
 
 "%ISCC%" mconnect.iss
 if errorlevel 1 goto fail
 
-copy /y "..\build\windows\x64\Mconnect-Setup-1.7.1.exe" "launcher\payload.exe" >nul
+copy /y "..\build\windows\x64\Mconnect-Setup-1.7.0.exe" "launcher\payload.exe" >nul
 if errorlevel 1 goto fail
 
 pushd launcher

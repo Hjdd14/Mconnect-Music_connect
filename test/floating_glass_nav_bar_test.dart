@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:mconnect/app.dart';
+import 'package:mconnect/core/design/glass_surface.dart';
 import 'package:mconnect/core/platform/platform_utils.dart';
 import 'package:mconnect/core/theme/app_background_provider.dart';
 import 'package:mconnect/core/theme/ui_style_provider.dart';
@@ -22,6 +23,10 @@ const _destinations = <({IconData icon, String label})>[
 ];
 
 void main() {
+  // The glass budget is a process-global counter; a surface left reserved by a
+  // failed pump would silently degrade every later test in the file.
+  setUp(GlassSurface.resetBudgetForTest);
+
   // `PlatformUtils` is process-global: leaving an override behind would leak
   // the platform into every later test in the same file (and, with -j 1, into
   // later files).
@@ -499,7 +504,7 @@ void main() {
       expect(bar.backgroundQuality, GlassQuality.standard);
     });
 
-    testWidgets('the glass surface carries the same stroke and shadow', (
+    testWidgets('the glass surface carries a shadow but no oversized stroke', (
       tester,
     ) async {
       PlatformUtils.setDebugOverride(AppPlatform.android);
@@ -511,39 +516,74 @@ void main() {
       );
       await tester.pump();
 
-      final scheme = Theme.of(tester.element(find.byType(GlassTabBar)))
-          .colorScheme;
-
-      // 1 dp outlineVariant stroke, the same pair the opaque branch draws. It
-      // has to live in a *foreground* decoration: painted behind the translucent
-      // glass it is dimmed by the refraction until it reads as a dirty edge
-      // rather than a line.
-      final strokeBox = tester.widget<DecoratedBox>(
-        find.byKey(FloatingGlassNavBar.glassStrokeKey),
-      );
-      expect(strokeBox.position, DecorationPosition.foreground);
-      final stroke = strokeBox.decoration as BoxDecoration;
-      final border = stroke.border! as Border;
-      expect(border.top.width, 1);
-      expect(border.top.color, scheme.outlineVariant);
+      // No custom stroke: it used to be drawn on the full box, which sits
+      // outside the capsule GlassTabBar paints, so users saw a second larger
+      // outline around the bar (2026-12-12 screenshot). The package rim is the
+      // only edge now.
       expect(
-        (stroke.borderRadius! as BorderRadius).topLeft.x,
-        FloatingGlassNavBar.barRadius,
+        find.byKey(FloatingGlassNavBar.glassStrokeKey),
+        findsNothing,
+        reason: '自绘描边会比胶囊大一圈，必须由包内 rim 承担边界',
       );
 
       // 12 dp shadow, same colour and offset as the opaque branch: the two paths
-      // must read as the same object, one of them merely translucent.
-      final shadowBox = tester.widget<DecoratedBox>(
+      // must read as the same object, one of them merely translucent. The shadow
+      // now comes from the shared `GlassSurface`, so it is read off the widget
+      // instead of a hand-rolled `DecoratedBox`.
+      final surface = tester.widget<GlassSurface>(
         find.byKey(FloatingGlassNavBar.glassShadowKey),
       );
-      final shadow = (shadowBox.decoration as BoxDecoration).boxShadow!.single;
+      final shadow = surface.shadows!.single;
       expect(shadow.blurRadius, 12);
       expect(shadow.spreadRadius, 0);
       expect(shadow.offset, const Offset(0, 4));
       expect(shadow.color, const Color(0x1A000000));
 
-      // The stroke is decorative only — it must not eat the taps.
-      expect(find.byKey(FloatingGlassNavBar.glassStrokeKey), findsOneWidget);
+      // ⚠️ The surface must NOT blur here: `GlassTabBar` already owns the bar's
+      // single backdrop layer, and a blur on top of it would sample the scene a
+      // second time (see the comment on `_buildGlassBar`). This assertion is the
+      // guard for that budget decision.
+      expect(
+        surface.blurOverride,
+        isFalse,
+        reason:
+            'the bar keeps its one package-owned backdrop; a second one here '
+            'would put three full-scene reads on the home screen',
+      );
+
+    });
+
+    testWidgets('the glass bar takes no backdrop slot of its own', (
+      tester,
+    ) async {
+      PlatformUtils.setDebugOverride(AppPlatform.android);
+      GlassSurface.resetBudgetForTest();
+
+      await tester.pumpWidget(
+        host(
+          FloatingGlassNavBar(selectedIndex: 0, onDestinationSelected: (_) {}),
+        ),
+      );
+      await tester.pump();
+
+      // The package's own layer is not a `BackdropFilter` widget (it is a raw
+      // `BackdropFilterLayer`), so the *only* thing this asserts is that the
+      // shared surface did not add a second, widget-level blur on top of it.
+      expect(
+        find.byType(BackdropFilter),
+        findsNothing,
+        reason: 'a wrapper blur would sample the scene twice for one capsule',
+      );
+      expect(
+        GlassSurface.mountedBlurredSurfaces,
+        0,
+        reason:
+            'the nav capsule must not consume the player\'s budget slot: the '
+            'home screen allows exactly two backdrops (bar + mini player)',
+      );
+
+      // ...and the glass look still comes from the package.
+      expect(find.byType(GlassTabBar), findsOneWidget);
     });
 
     testWidgets(
@@ -739,7 +779,7 @@ void main() {
     // `builder` calls. Invoking it directly keeps the assertion about the glass
     // infrastructure instead of about Hive, media_kit and the auth session
     // restore, all of which pumping the whole app would drag in.
-    Widget shell(UiStyle style) {
+    Widget shell(DesignStyle style) {
       final container = ProviderContainer(
         overrides: [
           appBackgroundSettingsProvider.overrideWith(
@@ -763,10 +803,10 @@ void main() {
       );
     }
 
-    testWidgets('UiStyle.material adds no glass wrapper (invariant I-8)', (
+    testWidgets('DesignStyle.flat adds no glass wrapper (invariant I-8)', (
       tester,
     ) async {
-      await tester.pumpWidget(shell(UiStyle.material));
+      await tester.pumpWidget(shell(DesignStyle.flat));
 
       expect(find.byKey(glassMaterialAncestorKey), findsNothing);
       expect(find.byType(GlassAdaptiveScope), findsNothing);
@@ -782,31 +822,32 @@ void main() {
       );
     });
 
-    testWidgets('UiStyle.miuix installs the glass scope behind a Material', (
-      tester,
-    ) async {
-      await tester.pumpWidget(shell(UiStyle.miuix));
+    testWidgets(
+      'DesignStyle.glass installs the glass scope behind a Material',
+      (tester) async {
+        await tester.pumpWidget(shell(DesignStyle.glass));
 
-      expect(find.byType(GlassAdaptiveScope), findsOneWidget);
-      expect(find.byKey(glassMaterialAncestorKey), findsOneWidget);
-      expect(find.byKey(const Key('routed-content')), findsOneWidget);
+        expect(find.byType(GlassAdaptiveScope), findsOneWidget);
+        expect(find.byKey(glassMaterialAncestorKey), findsOneWidget);
+        expect(find.byKey(const Key('routed-content')), findsOneWidget);
 
-      // The injected Material is the transparency bridge the package needs; a
-      // default (`canvas`) Material would paint an opaque plate over the
-      // background shell.
-      expect(
-        tester.widget<Material>(find.byKey(glassMaterialAncestorKey)).type,
-        MaterialType.transparency,
-      );
-      // It must be an *ancestor* of the routed content, not a sibling.
-      expect(
-        find.ancestor(
-          of: find.byKey(const Key('routed-content')),
-          matching: find.byKey(glassMaterialAncestorKey),
-        ),
-        findsOneWidget,
-      );
-    });
+        // The injected Material is the transparency bridge the package needs; a
+        // default (`canvas`) Material would paint an opaque plate over the
+        // background shell.
+        expect(
+          tester.widget<Material>(find.byKey(glassMaterialAncestorKey)).type,
+          MaterialType.transparency,
+        );
+        // It must be an *ancestor* of the routed content, not a sibling.
+        expect(
+          find.ancestor(
+            of: find.byKey(const Key('routed-content')),
+            matching: find.byKey(glassMaterialAncestorKey),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
 

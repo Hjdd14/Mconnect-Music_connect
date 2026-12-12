@@ -200,3 +200,59 @@ lead 直接完成：`AppRadius` / `AppText` / `SongCover` / `ArtistAvatar` / `Se
    若"只是变灰变暗"，回退是两行开关（去掉 extend 调用 / 把 visible 判定退回 applied）。
 2. **移动端手感**：搜索结果行高 +16 dp、封面 48→44；歌单详情拖拽把手移到行尾；榜单行多一行专辑名。
 3. **>2.0 倍字号**：胶囊高度 clamp 在 2.0，标签继续放大会有 1 px 级溢出（历史取舍）。
+
+---
+
+## R.7 双风格重构执行（2026-12-11 起）
+
+### 备份（可回退）
+- git tag `pre-redesign-2026-12-11`（c0b2887）
+- `backup/mconnect-repo-2026-12-11.bundle`（完整历史，已验证）
+- `backup/mconnect-source-2026-12-11-pre-redesign.tar.gz`（40 MB / 950 文件）
+
+### 已完成批次
+
+| 批次 | 内容 |
+|---|---|
+| R0 | 入口清单测试（33 路由/4 底栏/播放页 6 动作/桌面 10 入口）；转场契约（不淡入、reduceMotion 不位移） |
+| R1 | `DesignStyle{flat, glass}` + 旧 `UiStyle` 别名 + 旧键迁移 + 按平台分存；`DesignTokens` ThemeExtension（flat 值=改动前）；两端设置「界面风格」+ 预览卡（96×64、200ms 交叉淡化、不占玻璃预算） |
+| R2-a | 12 个 `App*` 组件（Surface/Button/Chip/Badge/Menu/Dialog/Sheet/SearchField/Slider/Switch/Skeleton/EmptyState/Notice），视觉 44 / 命中 48 |
+| R2-b | `GlassSurface`：预算 2、无 shader/减少动画/扁平自动降级、RepaintBoundary；导航胶囊（不自带 blur，避免双层）、迷你胶囊、播放页门控 |
+| R4-a | `MotionScheme`：flat 240/180ms、glass 320/220ms + 0.98 settle；路由接入；首页 tab 切换按风格取时长与深度 |
+
+### 期间修掉的真实缺陷
+1. `GlassSurface` 在 `initState` 读 InheritedWidget → 每次挂载都抛断言（已移到 didChangeDependencies）。
+2. 导航胶囊叠加两层 backdrop（`GlassTabBar` 自身已有一层）→ 胶囊不占预算，首页总量仍为 2。
+3. 扁平风格一度完全吞掉用户自定义背景 → 改为「模糊壁纸副本 + 88% surface 遮罩」，只去掉 shader。
+
+### 剩余
+- R2-c/d：播放页/队列/弹层、桌面外壳、8 个内容页接入（进行中）。
+- R3：外壳重构收尾（桌面命令面板、密度、面板停靠）。
+- R5/R6：Android 预测返回/单手/触觉；Windows 右键全覆盖/多选/拖放/窗口记忆。
+- R7：矩阵测试、对比度、真机目视与发版。
+
+---
+
+## R.8 双风格重构收尾（v1.7.2）
+
+### 完成批次
+| 批次 | 内容 |
+|---|---|
+| R3 | Ctrl+K 命令面板（15 条命令，↑↓/Enter/Esc）、三档界面密度、面板宽度拖拽与记忆、桌面设置密度卡 |
+| R5 | 触觉反馈（播放/切歌/喜欢/tab）、重按当前 tab 回顶（搜索/发现）、预测返回属性、下滑关闭不拦截 |
+| R6 | 队列/本地音乐/下载行右键菜单；队列 Ctrl/Shift 多选 + 批量移除 |
+| R7 | 矩阵测试（2 风格 × 8 页）、命令面板、密度、WCAG 对比度；修复命令面板 Esc（skip 用例转绿） |
+
+### 期间修复
+1. `desktop_density_test` 在 widget test 里初始化 Hive → 真实 I/O 落在 fake clock 上，**挂死 10 分钟**而不是失败。改为只内存 notifier + 纯 `test` 做持久化；notifier 在 box 未打开时跳过写入。
+2. 命令面板 Esc 无效（焦点在 TextField，route 级 dismiss 收不到）→ 在 `CallbackShortcuts` 里显式绑定 Esc。
+3. `AppScrollbar` 增加可选 `controller`（搜索页需要与 tab 回顶共用同一个 controller；默认行为不变）。
+
+### 已知边界
+- 页面级玻璃只做半透明 + 描边，**不采样背景**；真实 backdrop 预算由外壳（导航胶囊/迷你播放器/播放页）持有（矩阵测试有正控证明预算生效）。
+- 长按菜单的触感尚未接（入口在共享 `showSongActionsMenu`，下一轮一行补）。
+- 队列批量移除沿用 `removeFromQueue` 的既有语义（同名歌曲全部移除）。
+- 矩阵测试覆盖 320/360/800×600 等宽度；未做像素级 golden。
+
+### 产物
+`dist/1.7.2/`：Setup exe、便携 zip、arm64/armeabi-v7a/x86_64 APK、Android 合集 zip、SHA256SUMS.txt。

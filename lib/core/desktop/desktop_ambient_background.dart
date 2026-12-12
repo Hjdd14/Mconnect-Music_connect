@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/player/presentation/providers/player_provider.dart';
 import 'desktop_backdrop.dart';
+import '../design/animation_preference.dart';
 import 'desktop_network_image.dart';
 
 /// The desktop window's backdrop.
@@ -45,7 +46,7 @@ class DesktopAmbientBackground extends ConsumerWidget {
     final coverUrl = ref.watch(
       playerProvider.select((state) => state.currentSong?.coverUrl),
     );
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = prefersReducedMotion(context);
 
     // desktopBackdropActive answers "the OS material is visible behind the
     // client area", and the runner currently says no: frame extension left
@@ -84,9 +85,13 @@ class DesktopAmbientBackground extends ConsumerWidget {
                           backdropActive: active,
                         ),
                         child: ImageFiltered(
+                          // 32 rather than 46: the cover is already
+                          // downscaled to 640 px and the sigma only has to hide
+                          // its edges; a wider blur is the most expensive filter
+                          // in the desktop shell and reads the same here.
                           imageFilter: ui.ImageFilter.blur(
-                            sigmaX: 46,
-                            sigmaY: 46,
+                            sigmaX: 32,
+                            sigmaY: 32,
                           ),
                           child: DesktopNetworkImage(
                             url: coverUrl,

@@ -264,6 +264,38 @@ void main() {
       expect(find.text('分享'), findsNothing);
     });
 
+    testWidgets('点选后返回的仍是原来的枚举值（sheet 改材质不改协议）', (tester) async {
+      // The sheet moved onto `showAppSheet` in the 2026-12-11 redesign. The
+      // contract that must survive is the *value*: `performSongAction` switches on
+      // these six enum members, so a row that pops the wrong one (or pops `null`)
+      // turns "下载" into "下一首播放" with no test noticing.
+      SongAction? picked;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    picked = await showSongActionsSheet(context, song: _song);
+                  },
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('下载'));
+      await tester.pumpAndSettle();
+
+      expect(picked, SongAction.download, reason: '返回值必须还是点击的那一项');
+      expect(find.text('下一首播放'), findsNothing, reason: '点选后弹层必须关闭');
+    });
+
     testWidgets('已下载歌曲的下载项禁用', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

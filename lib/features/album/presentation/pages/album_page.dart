@@ -63,7 +63,9 @@ class _AlbumPageState extends ConsumerState<AlbumPage> {
         ],
       ),
       body: async.when(
-        loading: () => const AsyncStateView.loading(),
+        // First frame is a song list: a skeleton keeps the row rhythm instead of
+        // collapsing to a centred spinner.
+        loading: () => const AsyncStateView.loading(skeleton: true),
         error: (error, _) {
           final typed = apiExceptionOf(error);
           return AsyncStateView.error(

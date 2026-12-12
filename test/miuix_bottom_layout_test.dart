@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassTabBar;
+import 'package:mconnect/core/design/design_style.dart';
+import 'package:mconnect/core/design/design_tokens.dart';
+import 'package:mconnect/core/design/glass_surface.dart';
 import 'package:mconnect/core/platform/platform_utils.dart';
+import 'package:mconnect/core/theme/app_theme.dart';
 import 'package:mconnect/core/theme/ui_style_provider.dart';
 import 'package:mconnect/core/widgets/app_bottom_nav_bar.dart';
 import 'package:mconnect/core/widgets/floating_glass_nav_bar.dart';
@@ -22,10 +28,10 @@ const _song = Song(
 );
 
 class _StubUiStyleNotifier extends UiStyleNotifier {
-  _StubUiStyleNotifier(UiStyle style) : super(initialStyle: style);
+  _StubUiStyleNotifier(DesignStyle style) : super(initialStyle: style);
 
   @override
-  Future<void> setStyle(UiStyle style) async {
+  Future<void> setStyle(DesignStyle style) async {
     state = state.copyWith(style: style);
   }
 }
@@ -87,11 +93,15 @@ void main() {
   setUp(() => PlatformUtils.setDebugOverride(AppPlatform.windows));
   tearDown(() => PlatformUtils.setDebugOverride(null));
 
-  Widget host({required Widget child, bool withSong = true}) {
+  Widget host({
+    required Widget child,
+    bool withSong = true,
+    DesignStyle style = DesignStyle.glass,
+  }) {
     return ProviderScope(
       overrides: [
         uiStyleProvider.overrideWith(
-          (ref) => _StubUiStyleNotifier(UiStyle.miuix),
+          (ref) => _StubUiStyleNotifier(DesignStyle.glass),
         ),
         playerProvider.overrideWith(
           (ref) => _SeededPlayerNotifier(withSong: withSong),
@@ -101,6 +111,7 @@ void main() {
         // The stack fills the whole test surface, so widget rects coincide with
         // well-known screen coordinates and the geometry can be asserted
         // directly. `Center`/fixed-size wrappers would move the origin.
+        theme: withDesignTokens(AppTheme.light(), style),
         home: Scaffold(body: child),
       ),
     );
@@ -127,11 +138,11 @@ void main() {
             builder: (context) {
               material = MiuixBottomLayout.playerBottomInsetFor(
                 context,
-                UiStyle.material,
+                DesignStyle.flat,
               );
               miuix = MiuixBottomLayout.playerBottomInsetFor(
                 context,
-                UiStyle.miuix,
+                DesignStyle.glass,
               );
               return const SizedBox.shrink();
             },
@@ -255,7 +266,7 @@ void main() {
         await tester.pumpWidget(
           host(
             child: MiuixBottomStack(
-              style: UiStyle.material,
+              style: DesignStyle.flat,
               navBar: NavigationBar(
                 selectedIndex: 0,
                 destinations: const [
@@ -329,7 +340,7 @@ void main() {
       await tester.pumpWidget(
         host(
           child: MiuixBottomStack(
-            style: UiStyle.material,
+            style: DesignStyle.flat,
             navBar: AppBottomNavBar(
               selectedIndex: 0,
               onDestinationSelected: _noop,
@@ -437,6 +448,99 @@ void main() {
             'a nested Navigator must be allowed to paint to the bottom edge, or a '
             'frosted page cannot cover the capsule area',
       );
+    });
+  });
+
+  group('the bottom layer shares one glass surface implementation', () {
+    setUp(GlassSurface.resetBudgetForTest);
+    tearDown(GlassSurface.resetBudgetForTest);
+
+    testWidgets('the capsule is a GlassSurface in either style', (
+      tester,
+    ) async {
+      useTallSurface(tester);
+      // Android so the glass branch of the nav bar is the one under test (the
+      // file's setUp pins Windows for the geometry cases).
+      PlatformUtils.setDebugOverride(AppPlatform.android);
+
+      await tester.pumpWidget(
+        host(
+          style: DesignStyle.glass,
+          child: const MiuixBottomStack(
+            navBar: AppBottomNavBar(
+              selectedIndex: 0,
+              onDestinationSelected: _noop,
+            ),
+            child: SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Two shared surfaces — nav capsule + player — and exactly one package
+      // glass layer (the bar's). The player's is the budgeted second backdrop.
+      expect(find.byType(GlassSurface), findsNWidgets(2));
+      expect(find.byType(GlassTabBar), findsOneWidget);
+      expect(find.byType(MiniPlayerBar), findsOneWidget);
+
+      // Flat style: the nav bar is a plain `NavigationBar`, so only the player
+      // still uses the shared surface.
+      PlatformUtils.setDebugOverride(AppPlatform.windows);
+      await tester.pumpWidget(
+        host(
+          style: DesignStyle.flat,
+          child: const MiuixBottomStack(
+            style: DesignStyle.flat,
+            navBar: AppBottomNavBar(
+              selectedIndex: 0,
+              onDestinationSelected: _noop,
+            ),
+            child: SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(GlassSurface), findsOneWidget);
+      expect(find.byType(GlassTabBar), findsNothing);
+      expect(find.byType(MiniPlayerBar), findsOneWidget);
+    });
+
+    testWidgets('a blurred surface only exists behind the glass gate', (
+      tester,
+    ) async {
+      // The test host is Windows: `ImageFilter.isShaderFilterSupported` is false,
+      // so `GlassSurface` never blurs on its own here and the only way to see
+      // the filtered branch is the public seam. What is being pinned is the
+      // policy the seam drives — glass + blur requested ⇒ one BackdropFilter,
+      // flat or no request ⇒ none — because that is what the product runs on a
+      // device with a working shader.
+      const blurKey = Key('layout-glass-probe');
+      Widget probe(DesignStyle style, {bool? override}) => MaterialApp(
+        theme: withDesignTokens(AppTheme.light(), style),
+        home: Center(
+          child: SizedBox(
+            width: 200,
+            height: 40,
+            child: GlassSurface(
+              blurOverride: override,
+              blurredKey: blurKey,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(probe(DesignStyle.glass, override: true));
+      await tester.pump();
+      expect(find.byKey(blurKey), findsOneWidget);
+      expect(GlassSurface.mountedBlurredSurfaces, 1);
+
+      await tester.pumpWidget(probe(DesignStyle.flat));
+      await tester.pump();
+      expect(find.byKey(blurKey), findsNothing);
+      expect(GlassSurface.mountedBlurredSurfaces, 0);
+      expect(find.byType(BackdropFilter), findsNothing);
     });
   });
 }

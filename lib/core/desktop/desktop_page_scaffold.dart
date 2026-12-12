@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'desktop_density.dart';
 import 'desktop_tokens.dart';
 
 /// Standard desktop page header plus a bounded content area.
@@ -8,7 +10,7 @@ import 'desktop_tokens.dart';
 /// Desktop pages use this instead: a left-aligned title block, an action row on
 /// the right, and content that starts below it. That single change is what
 /// stops the desktop UI from reading as a stretched phone page.
-class DesktopPageScaffold extends StatelessWidget {
+class DesktopPageScaffold extends ConsumerWidget {
   final String title;
   final String? subtitle;
   final Widget? leading;
@@ -36,7 +38,19 @@ class DesktopPageScaffold extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // One density switch scales the page's breathing room; it never changes the
+    // content's own layout, so a page cannot break at a smaller density.
+    final factor = ref.watch(
+      desktopDensityProvider.select((s) => s.density.factor),
+    );
+    final resolved = padding.resolve(TextDirection.ltr);
+    final effectivePadding = EdgeInsets.fromLTRB(
+      resolved.left * factor,
+      resolved.top * factor,
+      resolved.right * factor,
+      resolved.bottom * factor,
+    );
     final content = Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxContentWidth),
@@ -64,7 +78,7 @@ class DesktopPageScaffold extends StatelessWidget {
         ),
         Expanded(
           child: Padding(
-            padding: padding,
+            padding: effectivePadding,
             child: scrollable ? SingleChildScrollView(child: content) : content,
           ),
         ),

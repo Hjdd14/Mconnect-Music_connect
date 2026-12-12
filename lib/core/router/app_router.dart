@@ -6,6 +6,8 @@ import '../desktop/desktop_shell.dart';
 import '../desktop/desktop_shell_policy.dart';
 import '../desktop/desktop_tokens.dart';
 import '../motion/app_motion.dart';
+import '../design/animation_preference.dart';
+import '../design/motion_scheme.dart';
 import '../motion/app_page_transition.dart';
 import '../theme/app_background.dart';
 import '../theme/ui_style_provider.dart';
@@ -57,6 +59,11 @@ import '../../models/platform_type.dart';
 /// The desktop decision is taken once at startup. Keeping it as a parameter
 /// (rather than reading the platform inside every page) is what makes the
 /// desktop shell testable without booting the whole app.
+// Ship builds carry no diagnostic switches: the slow-motion and route-tracing
+// flags used on the emulator to find the "no transition" bug were removed once
+// the cause (AnimationController jumping to the end under OS reduce-motion) was
+// fixed and covered by tests.
+
 GoRouter createAppRouter({
   required bool desktop,
   GlobalKey<NavigatorState>? navigatorKey,
@@ -120,7 +127,7 @@ GoRouter createAppRouter({
               buildAppPageTransition(
                 animation: animation,
                 secondaryAnimation: secondaryAnimation,
-                reduceMotion: MediaQuery.disableAnimationsOf(context),
+                reduceMotion: prefersReducedMotion(context),
                 child: AppBackgroundShell(
                   drawImage: false,
                   drawScrim: false,
@@ -481,6 +488,15 @@ class _DesktopRouteBacking extends StatelessWidget {
 CustomTransitionPage<void> _appPage(
   GoRouterState state,
   Widget child, {
+  /// Whether this page is the shell (sidebar/capsules/nested navigator).
+  ///
+  /// The shell's page key must NOT follow the matched path: go_router derives
+  /// `state.pageKey` from `newMatchedPath`, so pushing a child changed the
+  /// shell page's key, the whole shell (including the nested Navigator that
+  /// hosts the child) was replaced, and the child therefore arrived as an
+  /// initial route — no transition at all. A constant key keeps the shell alive
+  /// and lets the nested Navigator animate the pushed page.
+  bool stableKey = false,
 
   /// Wrap the page in the frosted sheet. False for the shell page, which paints
   /// the capsules and must stay transparent above the app background.
@@ -497,7 +513,7 @@ CustomTransitionPage<void> _appPage(
     // making the incoming page opaque; here the equivalent backing is painted
     // inside every leaf route, and the slide keeps it opaque from frame zero.
     return CustomTransitionPage<void>(
-      key: state.pageKey,
+      key: stableKey ? const ValueKey<String>('app-shell') : state.pageKey,
       name: state.name ?? state.path,
       arguments: <String, String>{
         ...state.pathParameters,
@@ -507,14 +523,18 @@ CustomTransitionPage<void> _appPage(
       transitionDuration: const Duration(milliseconds: 200),
       reverseTransitionDuration: const Duration(milliseconds: 160),
       transitionsBuilder: (context, animation, _, child) {
-        if (MediaQuery.disableAnimationsOf(context)) return child;
+        // 0.008 of the viewport height is ~5 px on a 700 px window — the page
+        // read as an instant swap (the same defect the phone had at 6 % width).
+        // 3 % is ~20 px: enough to read as motion, small enough that a desktop
+        // user does not feel the window is sliding.
+        final reduced = prefersReducedMotion(context);
         final curved = CurvedAnimation(
           parent: animation,
-          curve: Curves.easeOutCubic,
+          curve: reduced ? Curves.easeOut : Curves.easeOutCubic,
         );
         return SlideTransition(
           position: Tween<Offset>(
-            begin: const Offset(0, 0.008),
+            begin: Offset(0, reduced ? 0.012 : 0.03),
             end: Offset.zero,
           ).animate(curved),
           child: child,
@@ -574,7 +594,11 @@ CustomTransitionPage<void> _appPage(
       return buildAppPageTransition(
         animation: animation,
         secondaryAnimation: secondaryAnimation,
-        reduceMotion: MediaQuery.disableAnimationsOf(context),
+        reduceMotion: prefersReducedMotion(context),
+        // Flat and glass share the transition structure (incoming page only)
+        // and differ in duration/curve/scale; the scheme is resolved from the
+        // theme the page is being pushed into.
+        scheme: MotionScheme.of(context),
         child: AppBackgroundShell(
           drawImage: false,
           drawScrim: false,
@@ -597,7 +621,13 @@ CustomTransitionPage<void> _appPage(
 /// pages (which the nested navigator holds) and the inset belongs inside them —
 /// both for the reason spelled out on [_appPage].
 CustomTransitionPage<void> _appShellPage(GoRouterState state, Widget child) =>
-    _appPage(state, child, frost: false, insetContent: false);
+    _appPage(
+      state,
+      child,
+      frost: false,
+      insetContent: false,
+      stableKey: true,
+    );
 
 /// A routed page inside the shell, or a top-level page outside it.
 ///

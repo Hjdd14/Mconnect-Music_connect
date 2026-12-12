@@ -8,10 +8,10 @@ import 'package:mconnect/core/platform/platform_utils.dart';
 import 'package:mconnect/core/widgets/miuix_bottom_layout.dart';
 
 class _StubUiStyleNotifier extends UiStyleNotifier {
-  _StubUiStyleNotifier(UiStyle style) : super(initialStyle: style);
+  _StubUiStyleNotifier(DesignStyle style) : super(initialStyle: style);
 
   @override
-  Future<void> setStyle(UiStyle style) async {
+  Future<void> setStyle(DesignStyle style) async {
     state = state.copyWith(style: style);
   }
 }
@@ -25,7 +25,7 @@ void main() {
   setUp(() => PlatformUtils.setDebugOverride(AppPlatform.windows));
   tearDown(() => PlatformUtils.setDebugOverride(null));
 
-  Widget wrap({required UiStyle style, required Widget child}) {
+  Widget wrap({required DesignStyle style, required Widget child}) {
     return ProviderScope(
       overrides: [
         uiStyleProvider.overrideWith((ref) => _StubUiStyleNotifier(style)),
@@ -39,7 +39,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       wrap(
-        style: UiStyle.material,
+        style: DesignStyle.flat,
         child: AppBottomNavBar(selectedIndex: 0, onDestinationSelected: (_) {}),
       ),
     );
@@ -77,7 +77,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       wrap(
-        style: UiStyle.miuix,
+        style: DesignStyle.glass,
         child: AppBottomNavBar(selectedIndex: 0, onDestinationSelected: (_) {}),
       ),
     );
@@ -107,7 +107,7 @@ void main() {
 
     await tester.pumpWidget(
       wrap(
-        style: UiStyle.material,
+        style: DesignStyle.flat,
         child: AppBottomNavBar(
           selectedIndex: 0,
           onDestinationSelected: tapped.add,
@@ -133,7 +133,7 @@ void main() {
 
     await tester.pumpWidget(
       wrap(
-        style: UiStyle.miuix,
+        style: DesignStyle.glass,
         child: AppBottomNavBar(
           selectedIndex: 0,
           onDestinationSelected: tapped.add,
@@ -155,7 +155,7 @@ void main() {
 
     await tester.pumpWidget(
       wrap(
-        style: UiStyle.miuix,
+        style: DesignStyle.glass,
         child: Builder(
           builder: (context) {
             obstruction =
@@ -181,7 +181,7 @@ void main() {
 
     await tester.pumpWidget(
       wrap(
-        style: UiStyle.miuix,
+        style: DesignStyle.glass,
         child: Builder(
           builder: (context) {
             playerInset = MiuixBottomLayout.playerBottomInset(context);

@@ -106,13 +106,37 @@ class AppLocalizationsEn extends AppLocalizations {
       'Affects buttons, progress bars, the navigation bar and highlights';
 
   @override
-  String get uiStyle => 'UI style';
+  String get uiStyle => 'Interface style';
 
   @override
-  String get uiStyleMaterial => 'Material style';
+  String get animationSection => 'Motion';
 
   @override
-  String get uiStyleMiuix => 'Miuix style';
+  String get animationSystem => 'Follow system';
+
+  @override
+  String get animationFull => 'Full motion';
+
+  @override
+  String get animationReduced => 'Reduced motion';
+
+  @override
+  String get animationHint =>
+      'Controls page, sheet and list motion. Reduced keeps a visible slide (about 10% of the width) instead of a hard cut. If your system disables animations, choose Full motion here.';
+
+  @override
+  String get uiStyleMaterial => 'Flat';
+
+  @override
+  String get uiStyleMiuix => 'Liquid glass';
+
+  @override
+  String get uiStyleMaterialHint =>
+      'Opaque surfaces and hairlines — the clearest read';
+
+  @override
+  String get uiStyleMiuixHint =>
+      'Frosted translucent layers that let the background through';
 
   @override
   String get backgroundRemoved => 'Custom background removed';
@@ -1067,6 +1091,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get desktopOpenPlayer => 'Open player page';
+
+  @override
+  String get desktopCommandPaletteHint => 'Type a command or page name…';
+
+  @override
+  String get desktopDensity => 'Density';
+
+  @override
+  String get desktopDensityCompact => 'Compact';
+
+  @override
+  String get desktopDensityStandard => 'Standard';
+
+  @override
+  String get desktopDensityComfortable => 'Comfortable';
+
+  @override
+  String get desktopDensityHint =>
+      'Changes page breathing room only; layout is unchanged';
+
+  @override
+  String get desktopCommandPaletteEmpty => 'No matching command';
 
   @override
   String get desktopContextMore => 'More actions…';

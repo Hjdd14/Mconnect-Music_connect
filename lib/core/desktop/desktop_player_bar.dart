@@ -15,6 +15,9 @@ import '../../features/player/presentation/widgets/volume_control.dart';
 import '../../models/audio_quality.dart';
 import '../../models/song.dart';
 import '../../l10n/l10n.dart';
+import '../design/components/app_menu.dart';
+import '../design/components/app_slider.dart';
+import '../design/design_tokens.dart';
 import '../router/player_route.dart';
 import '../utils/snackbar_helper.dart';
 import 'desktop_network_image.dart';
@@ -52,11 +55,9 @@ class DesktopPlayerBar extends ConsumerStatefulWidget {
 class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
   bool _seeking = false;
   double _seekValue = 0;
-  bool _progressHovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final song = ref.watch(playerProvider.select((s) => s.currentSong));
     final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
     final isTransitioning = ref.watch(
@@ -88,49 +89,66 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
         : 1.0;
     final progress = (shownPosition.inMilliseconds / totalMs).clamp(0.0, 1.0);
 
-    return Container(
-      height: widget.compact
-          ? DesktopShellPolicy.playerBarCompactHeight
-          : DesktopShellPolicy.playerBarHeight,
-      decoration: BoxDecoration(
-        color: scheme.surface.withValues(alpha: 0.92),
-        border: Border(
-          top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+    final tokens = DesignTokens.of(context);
+    return IconButtonTheme(
+      // One icon-button shape for the whole transport bar (and every control it
+      // hosts — comment, download, volume, the more menu). Only the *shape* is
+      // set: sizes, padding, tooltips and focus behaviour stay with each call
+      // site, so no hit target moves.
+      data: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.tileRadius),
+          ),
         ),
       ),
-      child: widget.compact
-          ? _buildSingleRow(
-              context,
-              song: song,
-              isPlaying: isPlaying,
-              isTransitioning: isTransitioning,
-              quality: quality,
-              isShuffle: isShuffle,
-              repeatMode: repeatMode,
-              liked: liked,
-              notifier: notifier,
-              isNarrow: isNarrow,
-              progress: progress,
-              shownPosition: shownPosition,
-              duration: duration,
-              totalMs: totalMs,
-            )
-          : _buildThreeZone(
-              context,
-              song: song,
-              isPlaying: isPlaying,
-              isTransitioning: isTransitioning,
-              quality: quality,
-              isShuffle: isShuffle,
-              repeatMode: repeatMode,
-              liked: liked,
-              notifier: notifier,
-              isNarrow: isNarrow,
-              progress: progress,
-              shownPosition: shownPosition,
-              duration: duration,
-              totalMs: totalMs,
-            ),
+      child: Container(
+        height: widget.compact
+            ? DesktopShellPolicy.playerBarCompactHeight
+            : DesktopShellPolicy.playerBarHeight,
+        decoration: BoxDecoration(
+          // The transport bar is a chrome strip, not a glass layer: it stays
+          // nearly opaque (a blurred backdrop here would spend the global budget
+          // the navigation capsule and the mini player own).
+          color: tokens.glass
+              ? tokens.surface.withValues(alpha: 0.92)
+              : tokens.surface,
+          border: Border(top: BorderSide(color: tokens.hairline)),
+        ),
+        child: widget.compact
+            ? _buildSingleRow(
+                context,
+                song: song,
+                isPlaying: isPlaying,
+                isTransitioning: isTransitioning,
+                quality: quality,
+                isShuffle: isShuffle,
+                repeatMode: repeatMode,
+                liked: liked,
+                notifier: notifier,
+                isNarrow: isNarrow,
+                progress: progress,
+                shownPosition: shownPosition,
+                duration: duration,
+                totalMs: totalMs,
+              )
+            : _buildThreeZone(
+                context,
+                song: song,
+                isPlaying: isPlaying,
+                isTransitioning: isTransitioning,
+                quality: quality,
+                isShuffle: isShuffle,
+                repeatMode: repeatMode,
+                liked: liked,
+                notifier: notifier,
+                isNarrow: isNarrow,
+                progress: progress,
+                shownPosition: shownPosition,
+                duration: duration,
+                totalMs: totalMs,
+              ),
+      ),
     );
   }
 
@@ -195,7 +213,9 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
               ),
               if (song != null)
                 IconButton(
-                  tooltip: liked ? context.l10n.commonUnlike : context.l10n.commonLike,
+                  tooltip: liked
+                      ? context.l10n.commonUnlike
+                      : context.l10n.commonLike,
                   onPressed: () => unawaited(
                     ref.read(likesProvider.notifier).toggleLike(song),
                   ),
@@ -273,26 +293,17 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
                       ),
                       const SizedBox(width: DesktopSpacing.sm),
                       Expanded(
-                        child: MouseRegion(
-                          onEnter: (_) => setState(() => _progressHovered = true),
-                          onExit: (_) => setState(() => _progressHovered = false),
-                          child: SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: _progressHovered ? 4 : 3,
-                              overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 12,
-                              ),
-                              thumbShape: RoundSliderThumbShape(
-                                enabledThumbRadius: _progressHovered ? 6 : 4,
-                              ),
-                            ),
-                            child: _buildSlider(
-                              notifier: notifier,
-                              progress: progress,
-                              duration: duration,
-                              totalMs: totalMs,
-                            ),
-                          ),
+                        // `AppSlider` owns the track/thumb/overlay skin and keeps
+                        // the real `Slider` underneath, so tap-to-seek, drag and
+                        // keyboard are unchanged. The old hover-thickening is
+                        // gone on purpose: it was a per-control literal
+                        // (3/4 dp, 4/6 dp thumb), which is exactly what the
+                        // shared slider exists to replace.
+                        child: _buildSlider(
+                          notifier: notifier,
+                          progress: progress,
+                          duration: duration,
+                          totalMs: totalMs,
                         ),
                       ),
                       const SizedBox(width: DesktopSpacing.sm),
@@ -425,7 +436,9 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
         const SizedBox(width: DesktopSpacing.sm),
         if (song != null)
           IconButton(
-            tooltip: liked ? context.l10n.commonUnlike : context.l10n.commonLike,
+            tooltip: liked
+                ? context.l10n.commonUnlike
+                : context.l10n.commonLike,
             onPressed: () =>
                 unawaited(ref.read(likesProvider.notifier).toggleLike(song)),
             icon: Icon(
@@ -558,7 +571,7 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
     required Duration duration,
     required double totalMs,
   }) {
-    return Slider(
+    return AppSlider(
       value: progress,
       onChangeStart: duration.inMilliseconds <= 0
           ? null
@@ -572,9 +585,7 @@ class _DesktopPlayerBarState extends ConsumerState<DesktopPlayerBar> {
       onChangeEnd: duration.inMilliseconds <= 0
           ? null
           : (value) async {
-              final target = Duration(
-                milliseconds: (value * totalMs).round(),
-              );
+              final target = Duration(milliseconds: (value * totalMs).round());
               setState(() {
                 _seeking = true;
                 _seekValue = target.inMilliseconds.toDouble();
@@ -743,15 +754,20 @@ class _QualityChip extends StatelessWidget {
       message: '切换音质',
       child: InkWell(
         onTap: song == null ? null : () => showQualitySheet(context),
-        borderRadius: DesktopRadii.smAll,
+        borderRadius: BorderRadius.circular(
+          DesignTokens.of(context).pillRadius,
+        ),
         child: Container(
           padding: const EdgeInsets.symmetric(
             horizontal: DesktopSpacing.sm,
             vertical: 4,
           ),
           decoration: BoxDecoration(
+            // A capsule, like every other "current value" chip in the redesign.
             color: scheme.primary.withValues(alpha: 0.1),
-            borderRadius: DesktopRadii.smAll,
+            borderRadius: BorderRadius.circular(
+              DesignTokens.of(context).pillRadius,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -780,39 +796,52 @@ class _MoreMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return PopupMenuButton<String>(
-      tooltip: '更多',
-      icon: const Icon(Icons.more_horiz, size: 20),
-      onSelected: (value) {
-        switch (value) {
-          case 'player':
-            pushPlayerOnce(context);
-            break;
-          case 'options':
-            PlaybackOptionsSheet.show(context);
-            break;
-          case 'queue':
-            if (song != null) {
-              ref.read(playerProvider.notifier).addToQueue(song!);
-              showSuccessSnackBar(context, '已加入播放队列');
-            }
-            break;
-          case 'copy':
-            if (song != null) {
-              Clipboard.setData(
-                ClipboardData(text: '${song!.artistNames} - ${song!.name}'),
-              );
-              showSuccessSnackBar(context, '已复制歌曲信息');
-            }
-            break;
-        }
-      },
-      itemBuilder: (context) => const [
-        PopupMenuItem(value: 'player', child: Text('打开播放页')),
-        PopupMenuItem(value: 'options', child: Text('播放设置')),
-        PopupMenuItem(value: 'queue', child: Text('加入播放队列')),
-        PopupMenuItem(value: 'copy', child: Text('复制歌曲信息')),
-      ],
+    // Same four rows, same actions, same tooltip — only the menu surface now
+    // comes from `showAppMenu` (one shared radius/fill/stroke for every menu in
+    // the app). `Builder` gives the button's own context, which is what the menu
+    // anchors to.
+    return Builder(
+      builder: (buttonContext) => IconButton(
+        tooltip: '更多',
+        icon: const Icon(Icons.more_horiz, size: 20),
+        visualDensity: VisualDensity.compact,
+        onPressed: () async {
+          final value = await showAppMenu<String>(
+            buttonContext,
+            items: const [
+              AppMenuItem(value: 'player', label: '打开播放页'),
+              AppMenuItem(value: 'options', label: '播放设置'),
+              AppMenuItem(value: 'queue', label: '加入播放队列'),
+              AppMenuItem(value: 'copy', label: '复制歌曲信息'),
+            ],
+          );
+          if (value == null || !buttonContext.mounted) return;
+          switch (value) {
+            case 'player':
+              pushPlayerOnce(context);
+              break;
+            case 'options':
+              unawaited(PlaybackOptionsSheet.show(context));
+              break;
+            case 'queue':
+              if (song != null) {
+                ref.read(playerProvider.notifier).addToQueue(song!);
+                showSuccessSnackBar(context, '已加入播放队列');
+              }
+              break;
+            case 'copy':
+              if (song != null) {
+                unawaited(
+                  Clipboard.setData(
+                    ClipboardData(text: '${song!.artistNames} - ${song!.name}'),
+                  ),
+                );
+                showSuccessSnackBar(context, '已复制歌曲信息');
+              }
+              break;
+          }
+        },
+      ),
     );
   }
 }

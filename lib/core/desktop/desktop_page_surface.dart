@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'desktop_tokens.dart';
+import '../design/design_tokens.dart';
+import '../design/glass_surface.dart' show DefaultShadow;
 
 class DesktopPageSurface extends StatelessWidget {
   final Widget child;
@@ -10,21 +11,29 @@ class DesktopPageSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final tokens = DesignTokens.of(context);
+    // Radius, fill, stroke and shadow all come from the token bundle, so this
+    // plate follows the style switch instead of holding the pre-redesign
+    // 20 dp / 0.82 alpha pair. Glass keeps it translucent but **does not blur**:
+    // it is a content layer, and the two backdrops the app allows belong to the
+    // navigation capsule and the mini player.
+    //
+    // Deliberately a `DecoratedBox` and not `AppSurface`: `AppSurface` clips its
+    // child to the radius, and this child is the nested Navigator — a clip here
+    // would also clip popup menus and dialogs rendered in that navigator's
+    // overlay. The rounded decoration alone is enough for the transparent
+    // desktop pages; legacy pages that paint an opaque square corner are a
+    // Phase-2 migration item, not a reason to break popups.
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow.withValues(alpha: 0.82),
-        borderRadius: DesktopRadii.xlAll,
+        color: tokens.glass ? tokens.glassTint : tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.sheetRadius),
         border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.42),
+          color: tokens.glass ? tokens.glassRim : tokens.hairline,
+          width: tokens.glass ? tokens.rimWidth : 1,
         ),
-        boxShadow: DesktopShadows.panel,
+        boxShadow: DefaultShadow.forStyle(tokens),
       ),
-      // Deliberately no ClipRRect: the child is the nested Navigator, and a
-      // clip here would also clip popup menus and dialogs rendered in that
-      // navigator's overlay. The rounded decoration alone is enough for the
-      // transparent desktop pages; legacy pages that paint an opaque square
-      // corner are a Phase-2 migration item, not a reason to break popups.
       child: RepaintBoundary(
         child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
       ),

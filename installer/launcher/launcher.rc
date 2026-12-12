@@ -11,8 +11,8 @@
 
 // 版本信息：让 exe 属性里显示 Mconnect 1.7.1，而不是空白
 1 VERSIONINFO
-FILEVERSION 1,7,1,27
-PRODUCTVERSION 1,7,1,27
+FILEVERSION 1,7,0,35
+PRODUCTVERSION 1,7,0,35
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,11 +22,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Mconnect"
       VALUE "FileDescription", "Mconnect 安装程序"
-      VALUE "FileVersion", "1.7.1"
+      VALUE "FileVersion", "1.7.0"
       VALUE "InternalName", "Mconnect-Setup"
-      VALUE "OriginalFilename", "Mconnect-Setup-1.7.1.exe"
+      VALUE "OriginalFilename", "Mconnect-Setup-1.7.2.exe"
       VALUE "ProductName", "Mconnect"
-      VALUE "ProductVersion", "1.7.1"
+      VALUE "ProductVersion", "1.7.0"
     END
   END
   BLOCK "VarFileInfo"

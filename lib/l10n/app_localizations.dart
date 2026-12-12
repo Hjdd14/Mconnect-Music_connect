@@ -281,20 +281,62 @@ abstract class AppLocalizations {
   /// No description provided for @uiStyle.
   ///
   /// In zh, this message translates to:
-  /// **'UI 风格'**
+  /// **'界面风格'**
   String get uiStyle;
+
+  /// No description provided for @animationSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'动画'**
+  String get animationSection;
+
+  /// No description provided for @animationSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'跟随系统'**
+  String get animationSystem;
+
+  /// No description provided for @animationFull.
+  ///
+  /// In zh, this message translates to:
+  /// **'完整动画'**
+  String get animationFull;
+
+  /// No description provided for @animationReduced.
+  ///
+  /// In zh, this message translates to:
+  /// **'减少动画'**
+  String get animationReduced;
+
+  /// No description provided for @animationHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'控制页面切换、弹层与列表动效；减少动画仍保留可见的滑入（约屏宽 10%），不会硬切。若系统关闭了动画，可在这里选「完整动画」把它要回来。'**
+  String get animationHint;
 
   /// No description provided for @uiStyleMaterial.
   ///
   /// In zh, this message translates to:
-  /// **'Material 风格'**
+  /// **'扁平化'**
   String get uiStyleMaterial;
 
   /// No description provided for @uiStyleMiuix.
   ///
   /// In zh, this message translates to:
-  /// **'Miuix 风格'**
+  /// **'液态玻璃'**
   String get uiStyleMiuix;
+
+  /// No description provided for @uiStyleMaterialHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'不透明色块与细描边，信息最清晰'**
+  String get uiStyleMaterialHint;
+
+  /// No description provided for @uiStyleMiuixHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'磨砂半透明层，背景透出更多'**
+  String get uiStyleMiuixHint;
 
   /// No description provided for @backgroundRemoved.
   ///
@@ -1969,6 +2011,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'打开播放页'**
   String get desktopOpenPlayer;
+
+  /// No description provided for @desktopCommandPaletteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入命令或页面名称…'**
+  String get desktopCommandPaletteHint;
+
+  /// No description provided for @desktopDensity.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面密度'**
+  String get desktopDensity;
+
+  /// No description provided for @desktopDensityCompact.
+  ///
+  /// In zh, this message translates to:
+  /// **'紧凑'**
+  String get desktopDensityCompact;
+
+  /// No description provided for @desktopDensityStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get desktopDensityStandard;
+
+  /// No description provided for @desktopDensityComfortable.
+  ///
+  /// In zh, this message translates to:
+  /// **'宽松'**
+  String get desktopDensityComfortable;
+
+  /// No description provided for @desktopDensityHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'影响页面留白；不改变布局结构'**
+  String get desktopDensityHint;
+
+  /// No description provided for @desktopCommandPaletteEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的命令'**
+  String get desktopCommandPaletteEmpty;
 
   /// No description provided for @desktopContextMore.
   ///

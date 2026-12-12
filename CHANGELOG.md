@@ -1,5 +1,211 @@
 # Changelog
 
+## 2026-12-12（v1.7.0，build 35） - 1.7.0 正式打包：移除全部诊断探针、降低开销
+
+> 完整功能修复已在 build 34 落地（路由转场不再被系统"关闭动画"折叠）。
+> 本次为**正式发布包**：版本名保持 1.7.0，build 35（可覆盖 34）。
+
+### 移除的诊断代码（不进入发布包）
+
+- 路由的 `MCONNECT_SLOW_TRANSITIONS`（转场 ×10）与 `MCONNECT_TRACE_ROUTES`（logcat 追踪）构建开关；
+- 转场里随之而来的日志与状态监听；
+- 测试改为源码级护栏：断言 `AnimationBehavior.preserve` 存在、且发布源码不再包含该诊断开关。
+
+### 性能与包体
+
+- Windows 桌面背景封面模糊 **46 → 32**：封面本身已降到 640 px，模糊只负责糊边；这是桌面端最贵的单个滤镜，
+  观感无差、每首歌切换时的光栅开销更小。
+- 保持既有红线：每屏真实 backdrop ≤ 2、玻璃层固定 `RepaintBoundary`、扁平风格完全不启用模糊。
+- 包体（构建产物）：arm64 APK 34.8 MB / armeabi-v7a 31.5 MB / x86_64 37.4 MB；
+  Windows 安装器 19.0 MB、便携包 23.3 MB。未启用代码混淆（路由与平台标识依赖枚举名，混淆会影响外链与深链）。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | **2329 passed / 11 skipped / 0 failed** |
+| `mconnect.exe` | 1.7.0+35 |
+| 安装器 | 1.7.0 |
+| 便携包泄漏检查 | 0（无本机数据 / 临时文件 / 符号表 / 探针 exe） |
+
+产物：`dist/1.7.0/`（Setup / 便携 zip / 三 ABI APK / Android 合集 zip / SHA256SUMS.txt）。
+
+
+## 2026-12-12（v1.7.0，build 34） - 真正根因：系统关闭动画时路由动画被框架直接跳到终点
+
+> 在 MuMu 模拟器（Android，动画程序时长缩放 = 0）上实测定位。
+> 之前两轮修复（默认完整动画 / 加大位移）都不够，因为问题不在我们的时长或距离。
+
+### 实测证据（adb + 逐帧截图）
+
+- 路由页确实由我们的 `CustomTransitionPage` 构建，日志里时长是 2800 ms（10 倍慢放）；
+- 但转场动画在 **8 ms 内从 0.952 直接变成 completed**；
+- 同一时刻 `MediaQuery.disableAnimations = true`。
+
+结论：Flutter 的 `AnimationController` 默认 `AnimationBehavior.normal`，当系统报告"关闭动画"时
+**forward() 会直接跳到终点**。路由动画的控制器由框架创建，我们改不了它的 behavior——于是无论我们
+把时长写成 280 ms 还是 2.8 s，用户看到的都是硬切。底部 tab 用 PageView 的滚动物理，不经过这个机制，所以它一直有动画。
+
+### 修复
+
+- `buildAppPageTransition` 不再依赖路由自带动画，改为**自己持有 AnimationController**，
+  并显式设置 `animationBehavior: AnimationBehavior.preserve`：系统开关不能再把它折叠成瞬切；
+- 位移：完整 12%（玻璃额外 0.99→1），减少动画 10%，都只动画进入页、进入页始终不透明；
+- 外壳页改用稳定 page key（`app-shell`），避免 go_router 按 matchedPath 换 key 重建嵌套 Navigator；
+- 保留 `--dart-define=MCONNECT_SLOW_TRANSITIONS=true` 作为真机诊断开关（转场 ×10）。
+
+### 验证
+
+模拟器上以 10 倍慢放截图：进入「我喜欢」时能看到页面从右侧滑入、左侧露出上一页，
+逐帧 hash 不同；正式包 240 ms 内完成。
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | 2329 passed / 11 skipped |
+| 产物 | `dist/1.7.0-build34/` |
+
+
+## 2026-12-12（v1.7.0，build 33） - 默认改为完整动画
+
+> build 32/33：把动画默认值从「跟随系统」改为「完整动画」。
+
+根因复盘：Android 的「移除动画 / 动画程序时长缩放 = 0」会让 `MediaQuery.disableAnimations` 为真；
+默认「跟随系统」的用户因此走进减少分支，位移又只有 5%（≈20 px），低于手机上的感知阈值，
+看起来就是"二级页面直接闪现"。
+
+- 默认值改为 **完整动画**（12% 位移 + easeOutCubic，玻璃额外 0.99→1 落位）；
+- 「跟随系统」「减少动画」仍在 设置 → 外观 → 动画 中可选；减少模式的位移从 5% 提到 **10%**；
+- 新增护栏：`page_transition_accessibility_test` 断言路由读的是**用户偏好**（而不是系统开关）、
+  减少模式仍有位移、且永远不淡入。
+
+## 2026-12-12（v1.7.0，build 31） - 动画交给用户选择 + 桌面转场修复
+
+> 按用户要求把版本号改回 **1.7.0**；build number 用 **31**（而不是 26），
+> 这样已安装 1.7.4（build 30）的设备仍能覆盖升级 —— 版本名回到 1.7.0，安装码仍单调递增。
+
+### 1. 动画偏好进入设置（双端）
+
+设置 → 外观 → **动画**：`跟随系统` / `完整动画` / `减少动画`。
+
+- 默认「跟随系统」：读取系统的「移除动画 / 动画程序时长缩放」。
+- 「完整动画」：即使系统关闭动画，也保留完整转场（用户可主动要回）。
+- 「减少动画」：不硬切，保留 5% 的小幅滑入（硬切反而更像闪屏）。
+- 所有动效判断统一走 `prefersReducedMotion`：路由转场、Tab 切换、骨架屏 shimmer、迷你胶囊进度、桌面 ambient、歌词骨架等 8 处。
+
+### 2. 其余缺失/过小的动画
+
+- **Windows 二级页面**：桌面转场的位移原来只有视口高度的 **0.8%（约 5 px）**，几乎等于瞬切；
+  改为 **3%（约 20 px）**，减少动画时 1.2%。
+- **Windows 侧栏折叠**：宽度变化改为 180 ms 缓动，不再瞬间跳变。
+- Android 侧上一版的 12% 位移 + `easeOutCubic` 保持。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | **2325 passed / 11 skipped** |
+| exe 资源版本 | 1.7.0+31 |
+| 安装器 | 1.7.0 |
+
+产物在 `dist/1.7.0-build31/`。
+
+
+## 2026-12-12（v1.7.4） - 二级页面在"减少动画"设备上也要有过渡
+
+> 版本 1.7.4+30。仅前端展示修复。
+
+上一版把路由转场在 `MediaQuery.disableAnimations` 为真时**直接返回页面**（零动画）。
+Android 的"移除动画 / 动画程序时长缩放 = 0"会让这个标志为真，于是：
+Tab 切换（不读该标志）有动画，而二级页面推入是硬切——看起来就是"闪现"。
+
+- 减少动画分支不再硬切：改为 **5%（约 20 dp）的滑入 + 无 scale 落位**，时长仍由路由决定；
+- 进入页依旧完全不透明，**不做淡入**（淡入会让下面一页的文字透出来，这是历史叠影的成因）；
+- 正常模式保持 12% 位移 + easeOutCubic，玻璃多一个 0.99→1 的落位。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | 2322 passed / 11 skipped |
+
+
+## 2026-12-12（v1.7.3） - 修复切换页面无动画、液态玻璃底栏多一圈描边
+
+> 版本 1.7.3+29。仅前端展示修复，接口与依赖不变。
+
+### 1. 切换页面变成"闪现"
+
+两个原因叠加：
+
+- **玻璃风格的回弹曲线太陡**：`Cubic(0.2, 0.9, 0.1, 1.02)` 在前 120 ms 内就走完约 97% 的行程，
+  而位移只有屏幕宽度的 6%（≈24 dp），剩下那一点肉眼几乎看不见。
+  改用 `easeOutCubic`，并把位移提高到 **12%**（同样 320 ms），页面滑动重新可见。
+- **Tab 切换被 `jumpToPage` 吞掉**：`context.go('/?tab=n')` 触发的重建里，
+  `didChangeDependencies` 直接 `jumpToPage`，把 `animateToPage` 的动画当帧取消。
+  现在首次同步（深链/冷启动）才跳转，之后的同步一律走同一套 `MotionScheme` 动画。
+
+### 2. 液态玻璃底栏描边比胶囊大一圈
+
+玻璃分支在整块盒子上画了 1 dp 描边，而 `GlassTabBar` 绘制的胶囊是**内缩**的，
+于是描边落在胶囊外面，看起来像第二层更大的轮廓。已移除自绘描边，
+边界完全交给包内 rim（阴影仍由 `GlassSurface` 提供，预算仍为 0 占用）。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | 2321 passed / 11 skipped |
+| 产物 | 见 `dist/1.7.3/` |
+
+
+## 2026-12-12（v1.7.2） - 双风格重构：扁平 / 液态玻璃
+
+> 版本 1.7.2+28。只改前端展示与交互；后端/平台/网络/存储接口零变更，未新增依赖。
+
+### 新能力：两套完整界面风格，两端可在设置里切换
+
+- **Android**：设置 → 外观 → 界面风格：`扁平化` / `液态玻璃`（带缩略预览卡，点一下即时生效，重启保持）。
+- **Windows**：设置 → 外观 → 同一组卡片；桌面选择独立保存（手机玻璃 + 桌面扁平也可以）。
+- 旧设置 `ui_style`（material/miuix）自动迁移，旧版本降级仍能打开正确风格。
+- 新建设计令牌层 `lib/core/design/`：`DesignTokens`（颜色/圆角/模糊/动效，两套实现）、`GlassSurface`（同屏最多 2 个真实 backdrop，无 shader / 减少动画 / 扁平自动降级）、`MotionScheme`（按风格取时长曲线和 0.98 落位）。
+
+### Windows 桌面
+
+- **Ctrl+K 命令面板**：15 条命令（页面跳转、播放/上一首/下一首、队列、主题等），↑↓ 选择、Enter 执行、Esc 关闭。
+- **界面密度**：紧凑 / 标准 / 宽松三档，只缩放页面留白，不改布局；**右侧面板宽度可拖拽**并记住（280–480）。
+- 命令栏、侧栏、播放条、面板统一到组件套件：搜索 pill 胶囊化、选中态用 `primaryContainer`、进度条换共享 Slider、面板换 token 材质（内容层不模糊）。
+- **右键菜单**：队列 / 本地音乐 / 下载任务行；队列支持 Ctrl/Shift 多选 + 批量移除。
+
+### Android
+
+- **触觉反馈**：播放/切歌/喜欢/tab 切换；**再次点击当前 tab 回到该页顶部**（搜索、发现）。
+- `enableOnBackInvokedCallback=true` 接入预测返回；播放器的下滑关闭仍是唯一手势退出。
+- 播放页、队列、动作菜单/播放设置/音质弹层接入组件套件。
+
+### 全平台视觉与动效
+
+- 12 个共享组件（Surface/Button/Chip/Badge/Menu/Dialog/Sheet/SearchField/Slider/Switch/Skeleton/EmptyState/Notice），视觉 44 dp、命中 48 dp，全部读令牌。
+- 转场只动画进入页 + 进入页不透明（防止两页文字叠影），glass 额外 0.98→1 落位；减少动画时全部 0 位移。
+- 修复：`GlassSurface` 初始化期读 InheritedWidget 导致每次挂载抛断言；扁平风格一度吞掉自定义背景（现保留模糊壁纸 + 88% 遮罩）。
+
+### 门禁与产物
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | **2321 passed / 12 skipped** |
+| i18n | 1472 处（基线 1496），中文文件数 121 |
+| Windows | `mconnect.exe` 1.7.2+28；安装器 1.7.2 |
+| Android | 三 ABI release APK |
+
+产物（`dist/1.7.2/`，含 SHA256SUMS.txt）：Setup exe / 便携 zip / 三个 ABI APK / Android 合集 zip。
+
+
 ## 2026-12-11 - 修复播放页叠影与双语歌词译文染色
 
 > 版本仍是 1.7.1+27；产物已重打（dist/1.7.1，校验和见该目录 SHA256SUMS.txt）。

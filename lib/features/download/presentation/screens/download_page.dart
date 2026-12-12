@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../../core/design/components/app_notice.dart';
 import '../../../../core/platform/platform_utils.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
@@ -509,19 +510,14 @@ class DownloadPage extends ConsumerWidget {
             // Explains why nothing is starting (Wi-Fi gate / pause / 离线模式)
             // instead of leaving the queue silently stuck.
             if (queueBlockedReason != null)
-              Container(
-                width: double.infinity,
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Text(
-                  queueBlockedReason,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+              // 状态条走共享 AppNotice（同一个色调表 + 圆角 token），不再是一块
+              // 手涂的 surfaceContainerHighest。
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: AppNotice(
+                  key: const Key('download-queue-blocked'),
+                  message: queueBlockedReason,
+                  tone: NoticeTone.info,
                 ),
               ),
             Expanded(

@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../../core/design/components/app_menu.dart';
 import '../../../../core/desktop/desktop_empty_state.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
 import '../../../../core/desktop/desktop_song_table.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/inline_notice.dart';
+import '../../../../l10n/l10n.dart';
 import '../../../../models/song.dart';
 import '../../../../utils/file_opener.dart';
 import '../../domain/entities/download_task.dart';
@@ -333,90 +335,169 @@ class _DownloadRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final Song song = task.song;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: DesktopSpacing.sm,
-        vertical: DesktopSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.25),
+    // A desktop task row has no primary tap of its own, so the context menu is
+    // the only place the per-row actions are all reachable at once. It calls
+    // the exact callbacks the buttons already use — nothing is re-implemented.
+    return GestureDetector(
+      onSecondaryTapDown: (details) =>
+          unawaited(_showContextMenu(context, details.globalPosition)),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesktopSpacing.sm,
+          vertical: DesktopSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.25),
+            ),
           ),
         ),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // On a narrow content plate the 220 px progress column is dropped
-          // instead of squeezing the title to nothing; the same information is
-          // then folded into a single line under the subtitle.
-          final showProgress = constraints.maxWidth >= 620;
-          return Row(
-            children: [
-              DesktopCoverArt(url: song.coverUrl, size: 42),
-              const SizedBox(width: DesktopSpacing.md),
-              Expanded(
-                flex: 5,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            song.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: DesktopText.bodyStrong.copyWith(
-                              color: scheme.onSurface,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // On a narrow content plate the 220 px progress column is dropped
+            // instead of squeezing the title to nothing; the same information is
+            // then folded into a single line under the subtitle.
+            final showProgress = constraints.maxWidth >= 620;
+            return Row(
+              children: [
+                DesktopCoverArt(url: song.coverUrl, size: 42),
+                const SizedBox(width: DesktopSpacing.md),
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              song.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: DesktopText.bodyStrong.copyWith(
+                                color: scheme.onSurface,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: DesktopSpacing.sm),
-                        _statusPill(scheme),
-                        if (task.isOfflineCache) ...[
-                          const SizedBox(width: DesktopSpacing.xs),
-                          DesktopStatusPill(
-                            label: '离线缓存',
-                            color: scheme.tertiary,
-                            icon: Icons.offline_pin_outlined,
-                          ),
+                          const SizedBox(width: DesktopSpacing.sm),
+                          _statusPill(scheme),
+                          if (task.isOfflineCache) ...[
+                            const SizedBox(width: DesktopSpacing.xs),
+                            DesktopStatusPill(
+                              label: '离线缓存',
+                              color: scheme.tertiary,
+                              icon: Icons.offline_pin_outlined,
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${song.artistNames} · ${task.qualityLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: DesktopText.caption.copyWith(
-                        color: scheme.onSurfaceVariant,
                       ),
-                    ),
-                    if (!showProgress) ...[
                       const SizedBox(height: 2),
-                      _compactDetail(scheme),
+                      Text(
+                        '${song.artistNames} · ${task.qualityLabel}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: DesktopText.caption.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      if (!showProgress) ...[
+                        const SizedBox(height: 2),
+                        _compactDetail(scheme),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (showProgress) ...[
+                if (showProgress) ...[
+                  const SizedBox(width: DesktopSpacing.md),
+                  SizedBox(width: 220, child: _progressArea(context, scheme)),
+                ],
                 const SizedBox(width: DesktopSpacing.md),
-                SizedBox(width: 220, child: _progressArea(context, scheme)),
-              ],
-              const SizedBox(width: DesktopSpacing.md),
-              SizedBox(
-                width: 96,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: _actions(),
+                SizedBox(
+                  width: 96,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: _actions(),
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
+  }
+
+  /// Right-click menu, built from the callbacks this row already received.
+  ///
+  /// Every entry stays visible and is *disabled* when the status does not offer
+  /// it, instead of the menu changing shape per status: a user who learned the
+  /// menu on a finished download still finds the same rows on a running one.
+  Future<void> _showContextMenu(BuildContext context, Offset position) async {
+    final l = context.l10n;
+    final resumeLabel = task.status == DownloadStatus.paused
+        ? l.downloadContinue
+        : '开始下载';
+    final deleteLabel = task.status == DownloadStatus.completed
+        ? l.downloadRemoveFile
+        : l.downloadRemoveRecord;
+
+    final selection = await showAppMenu<String>(
+      context,
+      globalPosition: position,
+      items: [
+        AppMenuItem(
+          value: 'pause',
+          label: '暂停下载',
+          icon: Icons.pause,
+          enabled: onPause != null,
+        ),
+        AppMenuItem(
+          value: 'resume',
+          label: resumeLabel,
+          icon: Icons.play_arrow,
+          enabled: onStart != null,
+        ),
+        AppMenuItem(
+          value: 'cancel',
+          label: l.downloadCancel,
+          icon: Icons.close,
+          enabled: onCancel != null,
+        ),
+        AppMenuItem(
+          value: 'folder',
+          label: '打开所在文件夹',
+          icon: Icons.folder_open,
+          enabled: onOpenFolder != null,
+        ),
+        AppMenuItem(
+          value: 'delete',
+          label: deleteLabel,
+          icon: Icons.delete_outline,
+          destructive: true,
+          enabled: onDelete != null,
+        ),
+      ],
+    );
+    if (selection == null) return;
+
+    switch (selection) {
+      case 'pause':
+        onPause?.call();
+        break;
+      case 'resume':
+        onStart?.call();
+        break;
+      case 'cancel':
+        onCancel?.call();
+        break;
+      case 'folder':
+        onOpenFolder?.call();
+        break;
+      case 'delete':
+        onDelete?.call();
+        break;
+    }
   }
 
   /// The progress area's information squeezed onto one line for narrow rows.

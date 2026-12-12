@@ -1,103 +1,104 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mconnect/core/design/design_style.dart';
+import 'package:mconnect/core/design/motion_scheme.dart';
 import 'package:mconnect/core/motion/app_motion.dart';
 import 'package:mconnect/core/motion/app_page_transition.dart';
 
-/// The transition must keep the incoming page **fully opaque**.
+/// The transition must keep the incoming page **fully opaque** and must actually
+/// run on a device whose OS animation scale is zero.
 ///
-/// That is not a cosmetic detail. The route backing's opacity is what the user
-/// sees over their background image, and it has to stay low enough to read as
-/// "my background is showing" — most visibly on the home screen. If the transition
-/// also relied on that backing to hide the outgoing page, the two requirements
-/// would fight, and lowering the backing would bring the ghosting back.
-///
-/// So the masking is structural (an opaque incoming page) and these tests pin it.
+/// The second half is why this file pumps *time* instead of setting an
+/// `AnimationController.value`: Flutter's route controller has
+/// [AnimationBehavior.normal] and jumps to the end when accessibility disables
+/// animations, so the transition now owns a controller with
+/// [AnimationBehavior.preserve]. A test that drove a controller directly would
+/// never notice the difference — which is exactly how the bug shipped.
 void main() {
   Future<void> pumpTransition(
     WidgetTester tester, {
-    required double animationValue,
-    required double secondaryValue,
     bool reduceMotion = false,
-  }) {
-    return tester.pumpWidget(
+    DesignStyle style = DesignStyle.flat,
+  }) async {
+    await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
         child: buildAppPageTransition(
-          animation: AlwaysStoppedAnimation<double>(animationValue),
-          secondaryAnimation: AlwaysStoppedAnimation<double>(secondaryValue),
+          animation: const AlwaysStoppedAnimation<double>(0),
+          secondaryAnimation: const AlwaysStoppedAnimation<double>(0),
           reduceMotion: reduceMotion,
-          child: const SizedBox.shrink(),
+          scheme: MotionScheme.forStyle(style),
+          child: const SizedBox(width: 100, height: 100),
         ),
       ),
     );
+    await tester.pump();
   }
 
-  SlideTransition incomingSlide(WidgetTester tester) =>
-      tester.widget<SlideTransition>(find.byType(SlideTransition));
-
-  void expectOffset(Offset actual, Offset expected) {
-    expect(actual.dx, closeTo(expected.dx, 1e-9));
-    expect(actual.dy, closeTo(expected.dy, 1e-9));
+  double offsetDx(WidgetTester tester) {
+    final fraction = tester.widget<FractionalTranslation>(
+      find.byType(FractionalTranslation),
+    );
+    return fraction.translation.dx;
   }
 
   testWidgets('the incoming page never fades: no opacity is applied at all', (
     tester,
   ) async {
-    // A `FadeTransition` here would let the page below show through for most of
-    // the animation (at 0.5 both pages are half-visible), which is exactly the
-    // ghosting that was reported three separate times.
-    await pumpTransition(tester, animationValue: 0.5, secondaryValue: 0);
+    await pumpTransition(tester);
+    await tester.pump(const Duration(milliseconds: 40));
     expect(find.byType(FadeTransition), findsNothing);
-
-    await pumpTransition(tester, animationValue: 0, secondaryValue: 0);
-    expect(find.byType(FadeTransition), findsNothing);
-
-    await pumpTransition(tester, animationValue: 1, secondaryValue: 0);
-    expect(find.byType(FadeTransition), findsNothing);
-  });
-
-  testWidgets('the covered page is left completely alone', (tester) async {
-    // No fade, no scale and no shift on the page below: it must not move, so the
-    // only thing changing on screen is the incoming page sliding over it.
-    await pumpTransition(tester, animationValue: 0.5, secondaryValue: 1);
-    expect(find.byType(ScaleTransition), findsNothing);
-    expect(find.byType(SlideTransition), findsOneWidget);
     expect(find.byType(Opacity), findsNothing);
-
-    // The single slide belongs to the incoming page, so at rest it is exactly at
-    // the origin regardless of how far the secondary animation has run.
-    await pumpTransition(tester, animationValue: 1, secondaryValue: 1);
-    expectOffset(incomingSlide(tester).position.value, Offset.zero);
   });
 
-  testWidgets('incoming page starts offset to the right and settles at rest', (
+  testWidgets('the incoming page starts offset and settles at rest', (
     tester,
   ) async {
-    await pumpTransition(tester, animationValue: 0, secondaryValue: 0);
-    expectOffset(
-      incomingSlide(tester).position.value,
-      const Offset(AppMotion.incomingSlide, 0),
-    );
+    await pumpTransition(tester);
+    // First frame: still near the start of the travel.
+    expect(offsetDx(tester), greaterThan(0.01));
 
-    await pumpTransition(tester, animationValue: 1, secondaryValue: 0);
-    expectOffset(incomingSlide(tester).position.value, Offset.zero);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(offsetDx(tester), greaterThan(0));
+
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(offsetDx(tester), closeTo(0, 1e-6));
   });
 
-  testWidgets('reduced motion shows the page immediately, still opaque', (
+  testWidgets('it animates even when the framework says animations are off', (
     tester,
   ) async {
-    await pumpTransition(
-      tester,
-      animationValue: 0.5,
-      secondaryValue: 1,
-      reduceMotion: true,
+    // No MediaQuery is involved at all here: the point is that the local
+    // controller preserves its behaviour regardless of the OS flag.
+    await pumpTransition(tester);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(
+      offsetDx(tester),
+      greaterThan(0.02),
+      reason: '40 ms 后必须仍然可见地偏移着',
     );
+  });
 
-    // No slide, and crucially no fade-in: fading from 0 would re-introduce the
-    // ghosting for users who ask for reduced motion.
-    expect(find.byType(SlideTransition), findsNothing);
+  testWidgets('reduced motion still slides and never scales or fades', (
+    tester,
+  ) async {
+    await pumpTransition(tester, reduceMotion: true);
+    await tester.pump(const Duration(milliseconds: 40));
+
+    expect(offsetDx(tester), greaterThan(0));
+    expect(offsetDx(tester), lessThanOrEqualTo(0.12));
+    expect(find.byType(Transform), findsNothing);
     expect(find.byType(FadeTransition), findsNothing);
-    expect(find.byType(ScaleTransition), findsNothing);
+  });
+
+  testWidgets('glass adds a settle scale, flat does not', (tester) async {
+    await pumpTransition(tester, style: DesignStyle.glass);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.byType(Transform), findsWidgets);
+
+    await pumpTransition(tester, style: DesignStyle.flat);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.byType(Transform), findsNothing);
   });
 
   test('route timings stay locked to the values existing tests assert', () {

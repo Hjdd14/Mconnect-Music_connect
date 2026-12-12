@@ -13,6 +13,8 @@ import '../../../../l10n/l10n.dart';
 import '../pages/settings_page.dart';
 import '../widgets/lyrics_studio/lyrics_studio.dart';
 import 'downloads_section.dart';
+import '../../../../core/design/components/app_chip.dart';
+import '../../../../core/desktop/desktop_density.dart';
 import 'widgets/desktop_settings_card.dart';
 
 /// One settings section, addressable by URL.
@@ -177,7 +179,16 @@ class SettingsDesktopPage extends StatelessWidget {
         return const DesktopSettingsCard(
           title: '主题与背景',
           subtitle: '主题模式、强调色、界面风格与桌面背景',
-          child: SettingsAppearancePage(embedded: true, showUiStyle: false),
+          // The desktop shell has its own style choice (flat / liquid glass),
+          // persisted under a Windows-specific key.
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SettingsAppearancePage(embedded: true, showUiStyle: true),
+              SizedBox(height: DesktopSpacing.lg),
+              DesktopDensityCard(),
+            ],
+          ),
         );
       case _SettingsSection.playback:
         return const DesktopSettingsCard(
@@ -623,6 +634,39 @@ class _HotkeyFieldState extends State<_HotkeyField> {
           _commit();
           _focusNode.unfocus();
         },
+      ),
+    );
+  }
+}
+
+/// Desktop density picker (compact / standard / comfortable).
+class DesktopDensityCard extends ConsumerWidget {
+  const DesktopDensityCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final current = ref.watch(desktopDensityProvider).density;
+    return DesktopSettingsCard(
+      title: l.desktopDensity,
+      subtitle: l.desktopDensityHint,
+      child: Wrap(
+        spacing: DesktopSpacing.sm,
+        runSpacing: DesktopSpacing.sm,
+        children: [
+          for (final density in DesktopDensity.values)
+            AppChip(
+              label: switch (density) {
+                DesktopDensity.compact => l.desktopDensityCompact,
+                DesktopDensity.standard => l.desktopDensityStandard,
+                DesktopDensity.comfortable => l.desktopDensityComfortable,
+              },
+              selected: density == current,
+              onTap: () => ref
+                  .read(desktopDensityProvider.notifier)
+                  .setDensity(density),
+            ),
+        ],
       ),
     );
   }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/widgets/tab_scroll_to_top.dart';
+
 import '../../../../core/theme/platform_accent.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +25,8 @@ class DiscoveryScreen extends ConsumerStatefulWidget {
   ConsumerState<DiscoveryScreen> createState() => _DiscoveryScreenState();
 }
 
-class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
+class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
+    with TabScrollToTopListener<DiscoveryScreen> {
   @override
   void initState() {
     super.initState();

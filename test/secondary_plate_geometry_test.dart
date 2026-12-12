@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mconnect/app.dart';
+import 'package:mconnect/core/design/design_style.dart';
+import 'package:mconnect/core/design/design_tokens.dart';
 import 'package:mconnect/core/router/app_router.dart';
+import 'package:mconnect/core/theme/app_background.dart';
 import 'package:mconnect/core/theme/app_background_provider.dart';
+import 'package:mconnect/core/theme/app_theme.dart';
 import 'package:mconnect/core/theme/ui_style_provider.dart';
 import 'package:mconnect/core/widgets/miuix_bottom_layout.dart';
 import 'package:mconnect/core/widgets/miuix_bottom_stack.dart';
@@ -48,7 +52,7 @@ late File _imageFile;
 late Directory _tempDir;
 
 class _Style extends UiStyleNotifier {
-  _Style() : super(initialStyle: UiStyle.material);
+  _Style() : super(initialStyle: DesignStyle.flat);
 }
 
 /// A deliberately non-square picture (800x400 in a 400x820 viewport) so the
@@ -132,7 +136,7 @@ void main() {
         ],
         child: MaterialApp.router(
           builder: (context, child) =>
-              MconnectApp.buildGlassShell(context, child, UiStyle.material),
+              MconnectApp.buildGlassShell(context, child, DesignStyle.flat),
           routerConfig: appRouter,
         ),
       ),
@@ -294,7 +298,7 @@ void main() {
     final expectedInset =
         MiuixBottomLayout.playerBottomInsetFor(
           tester.element(insetHost.first),
-          UiStyle.material,
+          DesignStyle.flat,
         ) +
         MiuixBottomLayout.playerHeight;
 
@@ -316,5 +320,44 @@ void main() {
       lessThan(820),
       reason: 'content reaching the bottom edge would sit under the capsules',
     );
+  });
+
+  testWidgets('the player route plate keeps one box in both styles', (
+    tester,
+  ) async {
+    // The style gate on `PlayerGlassRouteSurface` changes the *material* (liquid
+    // layer vs opaque plate) and must not move the box: the route still fills
+    // the viewport and still exposes the same two keys, so a style switch cannot
+    // shift the player's layout.
+    tester.view.physicalSize = const Size(400, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final style in DesignStyle.values) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: withDesignTokens(AppTheme.light(), style),
+            home: PlayerGlassRouteSurface(
+              imageBuilder: (_) => const SizedBox.shrink(),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        tester.getRect(find.byKey(const Key('player-glass-route-base'))),
+        const Rect.fromLTWH(0, 0, 400, 820),
+        reason: 'the route plate must span the viewport in $style',
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('player-glass-route-surface'))),
+        const Rect.fromLTWH(0, 0, 400, 820),
+        reason: 'the content box must not depend on the style',
+      );
+    }
   });
 }

@@ -22,6 +22,7 @@ import 'core/theme/app_background.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/miuix_theme.dart';
 import 'core/theme/theme_provider.dart';
+import 'core/design/design_tokens.dart';
 import 'core/theme/ui_style_provider.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/audio_effects/presentation/providers/audio_effects_provider.dart';
@@ -135,7 +136,7 @@ class MconnectApp extends ConsumerStatefulWidget {
   static Widget buildGlassShell(
     BuildContext context,
     Widget? child,
-    UiStyle uiStyle,
+    DesignStyle uiStyle,
   ) {
     // The desktop shell paints its own ambient background and rounded content
     // plate. Wrapping it in the phone background shell (and, under Miuix, the
@@ -604,6 +605,12 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
     ref.watch(listeningStatsTrackerProvider);
     final themeSettings = ref.watch(themeSettingsProvider);
     final uiStyle = ref.watch(uiStyleProvider).style;
+    // The desktop shell has its own persisted style (a user may want glass on
+    // the phone and flat on the desktop). It defaults to the phone choice until
+    // the desktop notifier has loaded its own key.
+    final designStyleDesktop = DesktopShellPolicy.isEnabled
+        ? ref.watch(desktopDesignStyleProvider).style
+        : uiStyle;
 
     // Windows 11 Mica, wired here because this is the one place that knows the
     // *effective* brightness: the setting is a ThemeMode, and "system" is only
@@ -641,33 +648,45 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
     });
 
     final ThemeData lightTheme = DesktopShellPolicy.isEnabled
-        ? desktopTheme(
-            brightness: Brightness.light,
-            seedColor: themeSettings.seedColor,
-          )
-        : switch (uiStyle) {
-            UiStyle.material => AppTheme.light(
-              seedColor: themeSettings.seedColor,
-            ),
-            UiStyle.miuix => miuixTheme(
+        ? withDesignTokens(
+            desktopTheme(
               brightness: Brightness.light,
               seedColor: themeSettings.seedColor,
             ),
-          };
-    final ThemeData darkTheme = DesktopShellPolicy.isEnabled
-        ? desktopTheme(
-            brightness: Brightness.dark,
-            seedColor: themeSettings.seedColor,
+            designStyleDesktop,
           )
-        : switch (uiStyle) {
-            UiStyle.material => AppTheme.dark(
-              seedColor: themeSettings.seedColor,
-            ),
-            UiStyle.miuix => miuixTheme(
+        : withDesignTokens(
+            switch (uiStyle) {
+              UiStyle.material => AppTheme.light(
+                seedColor: themeSettings.seedColor,
+              ),
+              UiStyle.miuix => miuixTheme(
+                brightness: Brightness.light,
+                seedColor: themeSettings.seedColor,
+              ),
+            },
+            uiStyle,
+          );
+    final ThemeData darkTheme = DesktopShellPolicy.isEnabled
+        ? withDesignTokens(
+            desktopTheme(
               brightness: Brightness.dark,
               seedColor: themeSettings.seedColor,
             ),
-          };
+            designStyleDesktop,
+          )
+        : withDesignTokens(
+            switch (uiStyle) {
+              UiStyle.material => AppTheme.dark(
+                seedColor: themeSettings.seedColor,
+              ),
+              UiStyle.miuix => miuixTheme(
+                brightness: Brightness.dark,
+                seedColor: themeSettings.seedColor,
+              ),
+            },
+            uiStyle,
+          );
 
     return MaterialApp.router(
       title: 'Mconnect',

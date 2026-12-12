@@ -7,8 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassContainer;
 import 'package:mconnect/app.dart';
+import 'package:mconnect/core/design/design_tokens.dart';
 import 'package:mconnect/core/router/app_router.dart';
 import 'package:mconnect/core/theme/app_background.dart';
+import 'package:mconnect/core/theme/app_theme.dart';
 import 'package:mconnect/core/theme/app_background_provider.dart';
 import 'package:mconnect/core/theme/ui_style_provider.dart';
 import 'package:mconnect/features/player/presentation/providers/player_provider.dart';
@@ -31,7 +33,7 @@ late File _realImageFile;
 late Directory _tempDir;
 
 class _Style extends UiStyleNotifier {
-  _Style() : super(initialStyle: UiStyle.material);
+  _Style() : super(initialStyle: DesignStyle.flat);
 }
 
 class _Bg extends AppBackgroundSettingsNotifier {
@@ -133,7 +135,7 @@ void main() {
           ],
           child: MaterialApp.router(
             builder: (context, child) =>
-                MconnectApp.buildGlassShell(context, child, UiStyle.material),
+                MconnectApp.buildGlassShell(context, child, DesignStyle.flat),
             routerConfig: appRouter,
           ),
         ),
@@ -178,7 +180,7 @@ void main() {
           ],
           child: MaterialApp.router(
             builder: (context, child) =>
-                MconnectApp.buildGlassShell(context, child, UiStyle.material),
+                MconnectApp.buildGlassShell(context, child, DesignStyle.flat),
             routerConfig: appRouter,
           ),
         ),
@@ -240,7 +242,7 @@ void main() {
           ],
           child: MaterialApp.router(
             builder: (context, child) =>
-                MconnectApp.buildGlassShell(context, child, UiStyle.material),
+                MconnectApp.buildGlassShell(context, child, DesignStyle.flat),
             routerConfig: appRouter,
           ),
         ),
@@ -406,10 +408,41 @@ void main() {
       expect(find.byType(BackdropFilter), findsNothing);
     });
 
-    testWidgets('the player route keeps its liquid glass (not touched)', (
+    testWidgets(
+      'the player route keeps its liquid glass under the glass style',
+      (tester) async {
+        // The player route is the app's third glass surface, and the *style* is
+        // what decides whether it is mounted: the redesign gates it on the token
+        // bundle so a flat build never runs the shader.
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appBackgroundSettingsProvider.overrideWith(
+                (ref) => _Bg(path: _realImageFile.path),
+              ),
+            ],
+            child: MaterialApp(
+              theme: withDesignTokens(AppTheme.light(), DesignStyle.glass),
+              home: PlayerGlassRouteSurface(
+                imageBuilder: (_) => const ColoredBox(color: Colors.red),
+                child: const Text('player'),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('player'), findsOneWidget);
+        expect(
+          find.byKey(const Key('player-glass-liquid-layer')),
+          findsOneWidget,
+          reason: 'the player surface must keep its liquid glass',
+        );
+      },
+    );
+
+    testWidgets('the player route drops the shader under the flat style', (
       tester,
     ) async {
-      // The user asked to remove the outline on secondary pages ONLY.
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -418,6 +451,7 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            theme: withDesignTokens(AppTheme.light(), DesignStyle.flat),
             home: PlayerGlassRouteSurface(
               imageBuilder: (_) => const ColoredBox(color: Colors.red),
               child: const Text('player'),
@@ -427,11 +461,19 @@ void main() {
       );
 
       expect(find.text('player'), findsOneWidget);
+      // Flat = no liquid layer, no shader and no blurred wallpaper copy. The two
+      // route keys stay mounted so the geometry is identical in both styles.
       expect(
         find.byKey(const Key('player-glass-liquid-layer')),
-        findsOneWidget,
-        reason: 'the player surface must keep its liquid glass',
+        findsNothing,
+        reason: 'flat style must not run the liquid-glass shader',
       );
+      expect(find.byType(GlassContainer), findsNothing);
+      expect(
+        find.byKey(const Key('player-glass-route-surface')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('player-glass-route-base')), findsOneWidget);
     });
   });
 
@@ -471,7 +513,7 @@ void main() {
           ],
           child: MaterialApp.router(
             builder: (context, child) =>
-                MconnectApp.buildGlassShell(context, child, UiStyle.material),
+                MconnectApp.buildGlassShell(context, child, DesignStyle.flat),
             routerConfig: appRouter,
           ),
         ),

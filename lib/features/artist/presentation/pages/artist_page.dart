@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/design/components/app_notice.dart';
 import '../../../../core/network/api_error_l10n.dart';
 import '../../../../core/network/platform_http.dart';
 import '../../../../core/share/song_actions.dart';
@@ -10,7 +11,6 @@ import '../../../../core/theme/app_text.dart';
 import '../../../../core/theme/platform_accent.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
-import '../../../../core/widgets/inline_notice.dart';
 import '../../../../core/widgets/section_header.dart';
 import '../../../../core/widgets/song_cover.dart';
 import '../../../../core/widgets/song_row.dart';
@@ -57,7 +57,9 @@ class _ArtistPageState extends ConsumerState<ArtistPage> {
         ],
       ),
       body: async.when(
-        loading: () => const AsyncStateView.loading(),
+        // The page's first frame is a grid + a list, so the skeleton (not a
+        // centred spinner) is what matches the content that is coming.
+        loading: () => const AsyncStateView.loading(skeleton: true),
         error: (error, _) {
           final typed = apiExceptionOf(error);
           return AsyncStateView.error(
@@ -365,7 +367,7 @@ class _InlineError extends StatelessWidget {
     // refresh covers it.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: InlineNotice(message: message, tone: NoticeTone.error),
+      child: AppNotice(message: message, tone: NoticeTone.error),
     );
   }
 }

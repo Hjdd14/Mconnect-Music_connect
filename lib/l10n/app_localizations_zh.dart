@@ -100,13 +100,35 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeColorSubtitle => '影响按钮、进度条、导航栏和高亮状态';
 
   @override
-  String get uiStyle => 'UI 风格';
+  String get uiStyle => '界面风格';
 
   @override
-  String get uiStyleMaterial => 'Material 风格';
+  String get animationSection => '动画';
 
   @override
-  String get uiStyleMiuix => 'Miuix 风格';
+  String get animationSystem => '跟随系统';
+
+  @override
+  String get animationFull => '完整动画';
+
+  @override
+  String get animationReduced => '减少动画';
+
+  @override
+  String get animationHint =>
+      '控制页面切换、弹层与列表动效；减少动画仍保留可见的滑入（约屏宽 10%），不会硬切。若系统关闭了动画，可在这里选「完整动画」把它要回来。';
+
+  @override
+  String get uiStyleMaterial => '扁平化';
+
+  @override
+  String get uiStyleMiuix => '液态玻璃';
+
+  @override
+  String get uiStyleMaterialHint => '不透明色块与细描边，信息最清晰';
+
+  @override
+  String get uiStyleMiuixHint => '磨砂半透明层，背景透出更多';
 
   @override
   String get backgroundRemoved => '已移除自定义背景';
@@ -1021,6 +1043,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get desktopOpenPlayer => '打开播放页';
+
+  @override
+  String get desktopCommandPaletteHint => '输入命令或页面名称…';
+
+  @override
+  String get desktopDensity => '界面密度';
+
+  @override
+  String get desktopDensityCompact => '紧凑';
+
+  @override
+  String get desktopDensityStandard => '标准';
+
+  @override
+  String get desktopDensityComfortable => '宽松';
+
+  @override
+  String get desktopDensityHint => '影响页面留白；不改变布局结构';
+
+  @override
+  String get desktopCommandPaletteEmpty => '没有匹配的命令';
 
   @override
   String get desktopContextMore => '更多操作…';

@@ -4,13 +4,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/design/components/app_chip.dart';
+import '../../../../core/design/components/app_notice.dart';
 import '../../../../core/share/song_actions.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_text.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
-import '../../../../core/widgets/inline_notice.dart';
 import '../../../../core/widgets/song_row.dart';
 import '../../../../models/playlist.dart';
 import '../../../../models/song.dart';
@@ -308,15 +309,16 @@ class _SearchAndSortBarState extends State<_SearchAndSortBar> {
                     for (final filter in LocalTrackFilter.values)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: FilterChip(
+                        // The shared capsule; the key (which the multi-select
+                        // test taps) and the toggle semantics are unchanged.
+                        child: AppChip(
                           key: Key('local-music-filter-${filter.name}'),
-                          label: Text(
-                            filter.label,
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                          label: filter.label,
                           selected: query.filters.contains(filter),
-                          onSelected: (selected) =>
-                              widget.notifier.toggleFilter(filter, selected),
+                          onTap: () => widget.notifier.toggleFilter(
+                            filter,
+                            !query.filters.contains(filter),
+                          ),
                         ),
                       ),
                   ],
@@ -361,7 +363,7 @@ class _ErrorBanner extends StatelessWidget {
     // page-level error in the app drawn without a surface.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: InlineNotice(message: message, tone: NoticeTone.error),
+      child: AppNotice(message: message, tone: NoticeTone.error),
     );
   }
 }

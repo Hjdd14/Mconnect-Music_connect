@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/design/components/app_notice.dart';
+import '../../../../core/design/components/app_surface.dart';
 import '../../../../core/network/api_error_l10n.dart';
 import '../../../../core/network/platform_http.dart';
 import '../../../../core/theme/app_radius.dart';
@@ -10,7 +12,6 @@ import '../../../../core/theme/platform_accent.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
-import '../../../../core/widgets/inline_notice.dart';
 import '../../../../core/widgets/section_header.dart';
 import '../../../../core/widgets/song_cover.dart';
 import '../../../../l10n/l10n.dart';
@@ -174,9 +175,14 @@ class _HotChartCard extends StatelessWidget {
     ];
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
+      // Card used to add its own 4 dp margin on all sides; the surface does not,
+      // so the inset is folded in here and the card lands on the same pixels.
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: AppSurface(
+        role: AppSurfaceRole.card,
+        // A list of cards must never spend a backdrop slot (budget is 2).
+        blur: false,
+        padding: EdgeInsets.zero,
         child: InkWell(
           onTap: onTap,
           child: Padding(
@@ -405,7 +411,7 @@ class _PlatformError extends StatelessWidget {
     // Now a real `InlineNotice`: since that widget's retry is an
     // `ElevatedButton` (rule 1), the shared banner satisfies this page's own
     // contract and the locally drawn copy could go.
-    return InlineNotice(
+    return AppNotice(
       // The sentence is kept as one string: it is the line the platform-error
       // test locates, and splitting it into message + detail would change what
       // the user reads rather than only how it is drawn.
@@ -517,7 +523,9 @@ class _ToplistDetailPageState extends ConsumerState<ToplistDetailPage> {
         ],
       ),
       body: async.when(
-        loading: () => const AsyncStateView.loading(),
+        // A chart's first frame is a list, not an unknown: a skeleton keeps the
+        // row rhythm instead of collapsing to a centred spinner.
+        loading: () => const AsyncStateView.loading(skeleton: true),
         error: (error, _) => AsyncStateView.error(
           title: context.l10n.commonLoadFailed,
           message: apiErrorText(context, apiExceptionOf(error)),

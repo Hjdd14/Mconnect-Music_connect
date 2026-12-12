@@ -140,10 +140,7 @@ Future<bool> _apply({
       return false;
     }
 
-    final applied = await service.setBackdrop(
-      mode: mode.wireName,
-      dark: dark,
-    );
+    final applied = await service.setBackdrop(mode: mode.wireName, dark: dark);
     final extended = service.lastBackdropExtended;
     // Strictly "the material can actually be seen behind the client area".
     //

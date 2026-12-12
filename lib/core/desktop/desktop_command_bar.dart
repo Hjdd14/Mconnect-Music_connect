@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
+import '../design/design_tokens.dart';
 import '../router/player_route.dart';
 import 'desktop_tokens.dart';
 
@@ -34,23 +35,21 @@ class DesktopCommandBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final scheme = Theme.of(context).colorScheme;
+    final tokens = DesignTokens.of(context);
     // `maybeOf` so the bar can be rendered (and tested) outside a router; a bar
     // without a router simply has no working navigation, which is a preview
     // situation, not a crash.
     final router = GoRouter.maybeOf(context);
-    final location =
-        path ?? GoRouterState.of(context).uri.path;
+    final location = path ?? GoRouterState.of(context).uri.path;
     final canPop = router?.canPop() ?? false;
 
     return SizedBox(
       height: height,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: scheme.outlineVariant.withValues(alpha: 0.35),
-            ),
-          ),
+          // One hairline from the token bundle: the bar is a chrome edge, not a
+          // surface, so it keeps the page plate behind it.
+          border: Border(bottom: BorderSide(color: tokens.hairline)),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: DesktopSpacing.md),
@@ -141,14 +140,21 @@ class _BarIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = DesignTokens.of(context);
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
       icon: Icon(icon, size: 18),
       visualDensity: VisualDensity.compact,
       style: IconButton.styleFrom(
+        // Size stays 32 dp (the strip is 46 dp); only the pressed shape is the
+        // shared tile radius, so the button's ink no longer reads as a circle on
+        // a square desktop chrome.
         minimumSize: const Size(32, 32),
         foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.tileRadius),
+        ),
       ),
     );
   }
@@ -168,15 +174,31 @@ class _SearchPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final tokens = DesignTokens.of(context);
+    // The read-only twin of `AppSearchField`: same pill plate, same rim, same
+    // leading glyph — but no controller and no focus node, because a focused
+    // field in the window chrome would steal the keyboard from the page. The
+    // height stays 30 dp (the strip is 46) so the bar's layout is unchanged.
+    final radius = BorderRadius.circular(tokens.pillRadius);
+    final fill = tokens.glass ? tokens.glassTint : tokens.raised;
+    final border = tokens.glass ? tokens.glassRim : tokens.hairline;
     return Material(
-      color: scheme.surfaceContainerHigh.withValues(alpha: 0.55),
-      borderRadius: DesktopRadii.mdAll,
+      color: fill,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: border,
+          width: tokens.glass ? tokens.rimWidth : 1,
+        ),
+      ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: DesktopRadii.mdAll,
+        borderRadius: radius,
         hoverColor: scheme.onSurface.withValues(alpha: 0.06),
         child: Container(
           height: 30,
+          // No background here: the Material above carries the plate, so the
+          // border is not painted twice.
           padding: const EdgeInsets.symmetric(horizontal: DesktopSpacing.md),
           child: Row(
             children: [
@@ -213,13 +235,14 @@ class _ShortcutHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final tokens = DesignTokens.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
+        // A keycap, not a card: the radius stays tight (half the glyph height)
+        // while the stroke comes from the token bundle.
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.7),
-        ),
+        border: Border.all(color: tokens.hairline),
       ),
       child: Text(
         label,

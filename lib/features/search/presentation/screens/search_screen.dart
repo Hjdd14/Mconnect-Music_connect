@@ -1,9 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../../core/widgets/tab_scroll_to_top.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/design/components/app_chip.dart';
+import '../../../../core/design/components/app_notice.dart';
+import '../../../../core/design/components/app_search_field.dart';
 import '../../../../core/network/api_error_l10n.dart';
 import '../../../../core/network/platform_http.dart';
 import '../../../../core/share/song_actions.dart';
@@ -12,7 +18,6 @@ import '../../../../core/theme/platform_accent.dart';
 import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/async_state_view.dart';
-import '../../../../core/widgets/inline_notice.dart';
 import '../../../../core/widgets/section_header.dart';
 import '../../../../core/widgets/song_cover.dart';
 import '../../../../core/widgets/song_row.dart';
@@ -69,7 +74,8 @@ class SearchScreen extends ConsumerStatefulWidget {
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends ConsumerState<SearchScreen> {
+class _SearchScreenState extends ConsumerState<SearchScreen>
+    with TabScrollToTopListener<SearchScreen> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   final _hasText = ValueNotifier<bool>(false);
@@ -222,17 +228,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             child: Column(
               children: [
                 SizedBox(
-                  height: 40,
+                  // AppChip guarantees a 48 dp hit target, so the row has to be tall
+                  // enough for it; 40 was the raw ChoiceChip's own height.
+                  height: AppChip.minTouchTarget,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: PlatformType.musicServices.length + 1,
                     separatorBuilder: (_, _) => const SizedBox(width: 8),
                     itemBuilder: (context, index) {
                       if (index == 0) {
-                        return ChoiceChip(
-                          label: const Text('全部平台'),
+                        return AppChip(
+                          label: '全部平台',
                           selected: aggregate,
-                          onSelected: (_) =>
+                          onTap: () =>
                               ref
                                       .read(
                                         searchAcrossPlatformsProvider.notifier,
@@ -243,10 +251,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       }
                       final type = PlatformType.musicServices[index - 1];
                       final isSelected = !aggregate && type == selectedPlatform;
-                      return ChoiceChip(
-                        label: Text(type.displayName),
+                      return AppChip(
+                        label: type.displayName,
                         selected: isSelected,
-                        onSelected: (_) {
+                        onTap: () {
                           ref
                                   .read(searchAcrossPlatformsProvider.notifier)
                                   .state =
@@ -282,32 +290,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                TextField(
+                // The shared field (plate, 48 dp height, clear affordance, IME
+                // search action). The controller and focus node stay owned by the
+                // page, so focus restoration and the debounce behave exactly as
+                // before; the clear button is now the component's, which also
+                // routes through the same _clearSearch.
+                AppSearchField(
                   controller: _controller,
                   focusNode: _focusNode,
-                  decoration: InputDecoration(
-                    hintText: mode == SearchMode.songs ? '搜索歌曲、歌手、专辑' : '搜索歌单',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: ValueListenableBuilder<bool>(
-                      valueListenable: _hasText,
-                      builder: (_, hasText, _) => hasText
-                          ? IconButton(
-                              tooltip: context.l10n.searchClearInput,
-                              icon: const Icon(Icons.clear),
-                              onPressed: _clearSearch,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    // No widget-level `border:`: the shape belongs to
-                    // `inputDecorationTheme`. The local 12 dp override made this
-                    // field the one input that ignored the Miuix 20 dp radius
-                    // (and the Material one) at the same time.
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                  ),
-                  textInputAction: TextInputAction.search,
+                  hintText: mode == SearchMode.songs ? '搜索歌曲、歌手、专辑' : '搜索歌单',
+                  clearTooltip: context.l10n.searchClearInput,
+                  onClear: _clearSearch,
                   onSubmitted: (_) => _submitSearch(),
                   onChanged: (v) {
                     _hasText.value = v.isNotEmpty;
@@ -316,16 +309,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
                 if (mode == SearchMode.songs && suggestions.isNotEmpty)
                   SizedBox(
-                    height: 36,
+                    height: AppChip.minTouchTarget,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.only(top: 8),
                       itemCount: suggestions.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (context, index) => ActionChip(
-                        label: Text(suggestions[index], style: AppText.caption),
-                        onPressed: () =>
-                            _submitSearch(value: suggestions[index]),
+                      itemBuilder: (context, index) => AppChip(
+                        label: suggestions[index],
+                        semanticLabel: suggestions[index],
+                        onTap: () => _submitSearch(value: suggestions[index]),
                       ),
                     ),
                   ),
@@ -369,6 +361,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           child: NotificationListener<ScrollNotification>(
             onNotification: _onScroll,
             child: AppScrollbar(
+              // Shares the tab's PrimaryScrollController so the tab bar can send
+              // this list back to the top (R5). Null when the page is pumped
+              // standalone, in which case AppScrollbar keeps its own controller.
+              controller: PrimaryScrollController.maybeOf(context),
               builder: (controller) => ListView.builder(
                 controller: controller,
                 itemCount: all.length + (_loadingMore ? 1 : 0),
@@ -427,6 +423,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       child: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: AppScrollbar(
+          controller: PrimaryScrollController.maybeOf(context),
           builder: (controller) => ListView.builder(
             controller: controller,
             itemCount:
@@ -478,6 +475,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         return RefreshIndicator(
           onRefresh: () async => ref.invalidate(playlistSearchResultsProvider),
           child: AppScrollbar(
+            controller: PrimaryScrollController.maybeOf(context),
             builder: (controller) => ListView.builder(
               controller: controller,
               itemCount: playlists.length,
@@ -595,7 +593,7 @@ class _PlatformErrorStrip extends StatelessWidget {
     // Shared notice surface (the Key is preserved for the aggregation test).
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: InlineNotice(
+      child: AppNotice(
         key: const Key('aggregated-search-errors'),
         tone: NoticeTone.error,
         message: errors.entries

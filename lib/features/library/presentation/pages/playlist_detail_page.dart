@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/design/components/app_empty_state.dart';
 import '../../../../core/share/song_actions.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_text.dart';
@@ -581,9 +582,12 @@ class _PlaylistTargetSheetState extends ConsumerState<_PlaylistTargetSheet> {
                   // 空态走共享视图：原来的 `Text(style: color: outline)` 正是
                   // 契约点名的「用边框色当正文色」问题（M-73）。高度固定，
                   // 因为这是底部弹窗里的区块空态，不该撑满 70% 的弹窗。
-                  const SizedBox(
+                  // 区块空态走 AppEmptyState：同一份共享文案，换成有边界的盘面
+                  // （surface: false 保持弹窗里原有的高度，不再叠第二层材质）。
+                  const AppEmptyState(
+                    title: '暂无可编辑歌单，或当前平台暂不支持',
                     height: 180,
-                    child: AsyncStateView.empty(title: '暂无可编辑歌单，或当前平台暂不支持'),
+                    surface: false,
                   )
                 else
                   Flexible(

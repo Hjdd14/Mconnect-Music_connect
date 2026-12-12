@@ -3,14 +3,20 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
+import '../../../../core/design/components/app_menu.dart';
 import '../../../../core/desktop/desktop_empty_state.dart';
 import '../../../../core/desktop/desktop_page_scaffold.dart';
 import '../../../../core/desktop/desktop_song_table.dart';
 import '../../../../core/desktop/desktop_song_table_skeleton.dart';
 import '../../../../core/desktop/desktop_tokens.dart';
+import '../../../../core/utils/snackbar_helper.dart';
 import '../../../../core/widgets/app_scrollbar.dart';
 import '../../../../core/widgets/inline_notice.dart';
+import '../../../../l10n/l10n.dart';
+import '../../../../utils/file_opener.dart';
+import '../../../library/presentation/providers/likes_provider.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../../data/local_track_store.dart';
 import '../../domain/local_library_query.dart';
@@ -167,6 +173,7 @@ class _LocalMusicDesktopPageState extends ConsumerState<LocalMusicDesktopPage> {
       state: state,
       currentSongId: currentSongId,
       onSort: (key) => _handleHeaderSort(key, state, notifier),
+      onReveal: (track) => unawaited(_revealInFolder(track)),
       onPlay: (index) {
         final songs = [for (final track in tracks) track.toSong()];
         unawaited(
@@ -176,6 +183,22 @@ class _LocalMusicDesktopPageState extends ConsumerState<LocalMusicDesktopPage> {
         );
       },
     );
+  }
+
+  /// Opens the track's containing folder in the OS file manager.
+  ///
+  /// "Reveal in folder" on the desktop means "show me where this file lives";
+  /// the app has no shell-API for selecting the file itself, so the containing
+  /// directory is what `FileOpener` opens (same call the download manager uses).
+  Future<void> _revealInFolder(LocalTrackEntry track) async {
+    final path = track.path.trim();
+    if (path.isEmpty) return;
+    try {
+      await FileOpener.openFolder(p.dirname(path));
+    } on FileOpenerException catch (error) {
+      if (!mounted) return;
+      showErrorSnackBar(context, error.message);
+    }
   }
 
   /// The shared header reports a [DesktopSongColumn] key. Two of the page's
@@ -387,13 +410,14 @@ class _QueryBar extends StatelessWidget {
   }
 }
 
-class _TrackTable extends StatelessWidget {
+class _TrackTable extends ConsumerWidget {
   const _TrackTable({
     required this.tracks,
     required this.state,
     required this.currentSongId,
     required this.onSort,
     required this.onPlay,
+    required this.onReveal,
   });
 
   final List<LocalTrackEntry> tracks;
@@ -402,8 +426,12 @@ class _TrackTable extends StatelessWidget {
   final void Function(String key) onSort;
   final ValueChanged<int> onPlay;
 
+  /// Opens the file's containing folder; owned by the page so the failure path
+  /// can use the page's snackbar.
+  final void Function(LocalTrackEntry track) onReveal;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final showAlbum =
@@ -444,6 +472,15 @@ class _TrackTable extends StatelessWidget {
                       albumLabel: track.displayAlbum,
                       isCurrent: currentSongId == track.path,
                       onTap: () => onPlay(index),
+                      onSecondaryTapDown: (details) => unawaited(
+                        _showRowMenu(
+                          context,
+                          ref,
+                          track: track,
+                          index: index,
+                          position: details.globalPosition,
+                        ),
+                      ),
                       leadingCover: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: _LocalCover(path: track.coverPath),
@@ -471,6 +508,76 @@ class _TrackTable extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// Desktop context menu for a local row.
+  ///
+  /// Same five actions as the shared song table (play / play next / add to the
+  /// queue / like) plus the one only a local file can offer: open its folder.
+  /// Every entry is an existing call — `onPlay`, `playNext`, `addToQueue`,
+  /// `toggleLike`, `onReveal` — and the menu surface is the shared
+  /// `showAppMenu`.
+  Future<void> _showRowMenu(
+    BuildContext context,
+    WidgetRef ref, {
+    required LocalTrackEntry track,
+    required int index,
+    required Offset position,
+  }) async {
+    final song = track.toSong();
+    final liked = ref
+        .read(likesProvider)
+        .songs
+        .any((item) => item.id == song.id && item.platform == song.platform);
+
+    final selection = await showAppMenu<String>(
+      context,
+      globalPosition: position,
+      items: [
+        AppMenuItem(
+          value: 'play',
+          label: context.l10n.playerPlay,
+          icon: Icons.play_arrow,
+        ),
+        AppMenuItem(
+          value: 'next',
+          label: context.l10n.commonPlayNext,
+          icon: Icons.skip_next,
+        ),
+        AppMenuItem(
+          value: 'queue',
+          label: context.l10n.playerAddToQueue,
+          icon: Icons.queue_music,
+        ),
+        AppMenuItem(
+          value: 'like',
+          label: liked ? context.l10n.commonUnlike : context.l10n.commonLike,
+          icon: liked ? Icons.favorite : Icons.favorite_border,
+        ),
+        AppMenuItem(value: 'reveal', label: '打开所在文件夹', icon: Icons.folder_open),
+      ],
+    );
+    if (selection == null || !context.mounted) return;
+
+    switch (selection) {
+      case 'play':
+        onPlay(index);
+        break;
+      case 'next':
+        ref.read(playerProvider.notifier).playNext(song);
+        showSuccessSnackBar(context, context.l10n.desktopNextAdded);
+        break;
+      case 'queue':
+        ref.read(playerProvider.notifier).addToQueue(song);
+        showSuccessSnackBar(context, context.l10n.playerAddedToQueue);
+        break;
+      case 'like':
+        unawaited(ref.read(likesProvider.notifier).toggleLike(song));
+        break;
+      case 'reveal':
+        onReveal(track);
+        break;
+    }
   }
 }
 

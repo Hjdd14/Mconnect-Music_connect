@@ -205,10 +205,7 @@ class DesktopIntegrationService {
   /// [lastBackdropExtended]; a runner that predates the split answers a bare
   /// bool, which leaves it `null` ("unknown").
   Future<bool> setBackdrop({required String mode, required bool dark}) async {
-    final result = await _invoke('setBackdrop', {
-      'mode': mode,
-      'dark': dark,
-    });
+    final result = await _invoke('setBackdrop', {'mode': mode, 'dark': dark});
     if (result is bool) {
       lastBackdropExtended = null;
       return result;

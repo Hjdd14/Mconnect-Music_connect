@@ -1,11 +1,12 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../../../core/design/glass_surface.dart';
+import '../../../../core/design/animation_preference.dart';
 import '../../../../core/diagnostics/diagnostics_service.dart';
 import '../../../../core/router/player_route.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -22,6 +23,14 @@ export '../../../../core/router/player_route.dart' show playerRoutePath;
 /// Identifies the capsule's perimeter progress painter in tests.
 const Key capsuleProgressRingKey = Key('mini-player-capsule-progress-ring');
 
+/// Identifies the capsule's blurred branch (the shared [GlassSurface]).
+///
+/// Absent when the style is flat, when the platform has no shader support
+/// (Windows) or when the two-surface budget is exhausted — all three of which
+/// fall back to the same tinted capsule, so a screenshot can never show a
+/// half-applied material.
+const Key capsuleGlassBlurKey = Key('mini-player-capsule-glass-blur');
+
 class MiniPlayerBar extends ConsumerStatefulWidget {
   /// Renders the player as a floating glass capsule instead of the full-width
   /// Material bar.
@@ -35,7 +44,21 @@ class MiniPlayerBar extends ConsumerStatefulWidget {
   /// [MiuixBottomLayout] so the player and the nav bar cannot drift apart.
   final bool floating;
 
-  const MiniPlayerBar({super.key, this.floating = false});
+  /// Test seam for the capsule's blur.
+  ///
+  /// `GlassSurface` only blurs when the platform reports shader-filter support,
+  /// which is **false on the Windows host the widget tests run on** — so without
+  /// this the capsule's blurred branch is unreachable from a test. Production
+  /// leaves it null; `true` forces the blurred structure so the boundary and
+  /// budget assertions have a subject, `false` forces the degraded one.
+  @visibleForTesting
+  final bool? glassBlurOverride;
+
+  const MiniPlayerBar({
+    super.key,
+    this.floating = false,
+    this.glassBlurOverride,
+  });
 
   @override
   ConsumerState<MiniPlayerBar> createState() => _MiniPlayerBarState();
@@ -167,12 +190,21 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
     );
   }
 
-  /// The Miuix floating capsule: shorter, inset from both edges, light glass.
+  /// The floating capsule: shorter, inset from both edges, light glass.
   ///
-  /// Uses a plain [BackdropFilter] rather than `liquid_glass_widgets` on
-  /// purpose: the product spec calls for a *lighter* treatment than the nav
-  /// capsule, and the package's shader path is the expensive one (Impeller
-  /// processes the whole screen per backdrop — see the plan's E-21/E-22).
+  /// The material comes from the shared [GlassSurface], which owns the clip, the
+  /// tint, the 1 dp rim, the shadow and the repaint boundary, and which is also
+  /// **the budget member** for the player: it reserves one of the two backdrops
+  /// the app allows on a screen (the other is the navigation capsule — see the
+  /// comment in `floating_glass_nav_bar.dart`).
+  ///
+  /// The player route is the third glass surface in the app but never shares a
+  /// screen with these two: `/player` is a full-screen root route, so the shell
+  /// that owns the nav bar and this capsule is not mounted while it is on top.
+  ///
+  /// Sigma stays at 7 rather than the token's 12 on purpose: the product spec
+  /// calls for a *lighter* treatment than the nav capsule, and a blur this small
+  /// still reads as glass without turning the artwork into a haze.
   Widget _buildFloatingCapsule(
     BuildContext context,
     WidgetRef ref,
@@ -186,59 +218,43 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
       Radius.circular(MiuixBottomLayout.playerHeight / 2),
     );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: scheme.shadow.withValues(alpha: 0.16),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      // The blur must be clipped to the capsule exactly: an unclipped
-      // BackdropFilter bleeds across the whole parent (hard constraint 1).
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
-          // The ring below repaints every frame while playing (`_ticker.repeat`).
-          // Without this boundary that repaint re-composites the BackdropFilter
-          // itself, so the whole backdrop — an 18-sigma-class GPU cost on the
-          // player route — is re-sampled 60 times a second for the entire song,
-          // which is what turned a stutter into a permanent freeze. A repaint
-          // boundary lets the ring paint into its own layer while the filtered
-          // layer above stays untouched.
-          child: RepaintBoundary(
-            child: ColoredBox(
-              // Semi-transparent fill sits *inside* the filter, never wrapped
-              // around it: an outer Opacity would introduce a save layer and
-              // break `BlendMode.srcOver` (hard constraint 2).
-              color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-              // Pinned height: the row's content is shorter than the capsule, so
-              // without this the capsule collapses to its intrinsic height
-              // instead of the spec'd 48 dp.
-              child: SizedBox(
-                height: MiuixBottomLayout.playerHeight,
-                child: _CapsuleProgressRing(
-                  position: position,
-                  duration: duration,
-                  isPlaying: isPlaying,
-                  trackColor: scheme.outlineVariant.withValues(alpha: 0.55),
-                  progressColor: scheme.primary,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
-                    child: _buildRow(
-                      context,
-                      ref,
-                      song,
-                      isPlaying,
-                      coverSize: 32,
-                      compact: true,
-                    ),
-                  ),
-                ),
+    return GlassSurface(
+      borderRadius: radius,
+      sigma: 7,
+      blurredKey: capsuleGlassBlurKey,
+      blurOverride: widget.glassBlurOverride,
+      // The whole capsule stays tappable: `GlassSurface` draws its fill with a
+      // decorated box, and `Decoration.hitTest` answers true across it, so the
+      // ancestor `GestureDetector` keeps receiving taps on the padding exactly
+      // like the old hand-rolled `ColoredBox` did.
+      // Pinned height: the row's content is shorter than the capsule, so
+      // without this the capsule collapses to its intrinsic height instead of
+      // the spec'd 48 dp.
+      child: RepaintBoundary(
+        // ⚠️ This inner boundary is load-bearing and must stay *inside* the
+        // surface. The ring below repaints every frame while playing
+        // (`_ticker.repeat`); without a boundary between it and the filter, that
+        // repaint re-records the BackdropFilter, so the whole backdrop is
+        // re-sampled 60 times a second for the entire song — the freeze the old
+        // hand-rolled capsule was fixed for. `GlassSurface` adds its own
+        // boundary *outside* the filter, which does not give that guarantee.
+        child: SizedBox(
+          height: MiuixBottomLayout.playerHeight,
+          child: _CapsuleProgressRing(
+            position: position,
+            duration: duration,
+            isPlaying: isPlaying,
+            trackColor: scheme.outlineVariant.withValues(alpha: 0.55),
+            progressColor: scheme.primary,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
+              child: _buildRow(
+                context,
+                ref,
+                song,
+                isPlaying,
+                coverSize: 32,
+                compact: true,
               ),
             ),
           ),
@@ -535,7 +551,7 @@ class _CapsuleProgressRingState extends State<_CapsuleProgressRing>
     duration: widget.duration,
     isPlaying: widget.isPlaying,
     elapsed: _elapsed,
-    reducedMotion: MediaQuery.disableAnimationsOf(context),
+    reducedMotion: prefersReducedMotion(context),
   );
 
   @override

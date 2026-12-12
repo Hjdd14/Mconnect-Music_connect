@@ -30,14 +30,19 @@ void main() {
     WidgetTester tester,
     PlayerNotifier player, {
     bool floating = false,
+    bool? glassBlurOverride,
   }) async {
     final router = GoRouter(
       initialLocation: '/',
       routes: [
         GoRoute(
           path: '/',
-          builder: (context, state) =>
-              Scaffold(body: MiniPlayerBar(floating: floating)),
+          builder: (context, state) => Scaffold(
+            body: MiniPlayerBar(
+              floating: floating,
+              glassBlurOverride: glassBlurOverride,
+            ),
+          ),
         ),
         GoRoute(
           path: playerRoutePath,
@@ -78,6 +83,32 @@ void main() {
     );
   });
 
+  testWidgets('胶囊的空白处也要能打开播放页（GlassSurface 不缩小命中区）', (tester) async {
+    final player = await playerWithCurrentTrack();
+    await pumpCapsule(tester, player, floating: true, glassBlurOverride: false);
+
+    // The tap area is the whole capsule, not the glyphs inside it. The old
+    // hand-rolled capsule got that from a `ColoredBox`; the shared surface gets
+    // it from its decorated fill (`Decoration.hitTest` answers true across the
+    // box). Pinning it here means a future surface swap that drops the fill —
+    // e.g. returning a bare `SizedBox` — fails this test instead of silently
+    // shrinking the tap target to the text and the buttons.
+    expect(
+      find.byKey(const Key('player-page'), skipOffstage: false),
+      findsNothing,
+      reason: 'the route must not be open before the tap',
+    );
+    final capsule = tester.getRect(find.byType(MiniPlayerBar));
+    await tester.tapAt(capsule.centerLeft + const Offset(4, 0));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('player-page'), skipOffstage: false),
+      findsOneWidget,
+      reason: 'a tap on the capsule background must open the player',
+    );
+  });
+
   testWidgets('关掉播放器后立刻再点仍能打开（守卫不是时间冷却）', (tester) async {
     final player = await playerWithCurrentTrack();
     final router = await pumpCapsule(tester, player);
@@ -102,25 +133,40 @@ void main() {
     }
   });
 
-  testWidgets('浮层胶囊：BackdropFilter 的直接子节点是 RepaintBoundary', (tester) async {
+  testWidgets('浮层胶囊：进度环与 backdrop 之间必须有一层 RepaintBoundary', (tester) async {
     final player = await playerWithCurrentTrack();
-    await pumpCapsule(tester, player, floating: true);
+    // The test host is Windows, where `GlassSurface` reports "no shader support"
+    // and therefore never blurs — force the blurred branch so the structure the
+    // freeze fix depends on is actually on screen.
+    await pumpCapsule(tester, player, floating: true, glassBlurOverride: true);
 
-    final backdrop = tester.widget<BackdropFilter>(find.byType(BackdropFilter));
     expect(
-      backdrop.child,
-      isA<RepaintBoundary>(),
-      reason: '进度环每帧重绘；没有这层边界，backdrop 会被每帧重新采样（播放时持续烧 GPU）',
+      find.byKey(capsuleGlassBlurKey),
+      findsOneWidget,
+      reason: 'the capsule must be the shared GlassSurface blurred branch',
     );
 
-    // The ring itself is still inside the boundary, i.e. it now repaints in its
-    // own layer instead of re-compositing the filtered layer above it.
+    // The ring repaints every frame; it has to sit *below* the filter, inside a
+    // repaint boundary, or every frame re-records the BackdropFilter and
+    // re-samples the whole backdrop for the entire song.
     expect(
       find.ancestor(
         of: find.byKey(capsuleProgressRingKey),
         matching: find.byType(RepaintBoundary),
       ),
       findsWidgets,
+    );
+    final boundary = find.ancestor(
+      of: find.byKey(capsuleProgressRingKey),
+      matching: find.byType(RepaintBoundary),
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(capsuleGlassBlurKey),
+        matching: boundary.first,
+      ),
+      findsOneWidget,
+      reason: 'the boundary has to be inside the filter, not around it',
     );
   });
 }

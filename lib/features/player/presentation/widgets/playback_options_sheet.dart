@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/design/components/app_button.dart';
+import '../../../../core/design/components/app_chip.dart';
+import '../../../../core/design/components/app_sheet.dart';
 import '../../../../core/share/share_service.dart';
+import '../../../../core/theme/app_text.dart';
 import '../../../../lyrics/lyrics_display_settings.dart';
 import '../../../../lyrics/lyrics_progress.dart';
 import '../../../../lyrics/lyrics_share.dart';
@@ -17,15 +21,27 @@ import '../providers/player_provider.dart';
 /// `player_screen.dart` reserves a hard-coded `_nonLyricsColumnHeight` that five
 /// viewport tests (600/700/736/780/840 dp) pin down, so adding rows there means
 /// recomputing it. A sheet cannot break that contract.
+///
+/// ## Material (2026-12-11 redesign)
+///
+/// The sheet goes through [showAppSheet] (plate / scrim / top radius / handle /
+/// root navigator), the speed options are [AppChip]s, and every action button is
+/// an [AppButton] (outline for "设 A/设 B", ghost for the low-priority "清除" and
+/// "归零"). **Every callback and every disabled condition is unchanged** — this
+/// file still only calls the notifier methods it always called.
+///
+/// The section layout (Wrap / Row / Divider heights) is deliberately untouched:
+/// the sheet's job is to be a stable, testable surface for these controls, and
+/// moving them around would invalidate the five viewport guards on the player
+/// column for no behavioural gain.
 class PlaybackOptionsSheet extends ConsumerWidget {
   const PlaybackOptionsSheet({super.key});
 
   static const List<double> speedOptions = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
   static Future<void> show(BuildContext context) {
-    return showModalBottomSheet<void>(
+    return showAppSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => const PlaybackOptionsSheet(),
     );
@@ -39,147 +55,141 @@ class PlaybackOptionsSheet extends ConsumerWidget {
     final offsetNotifier = ref.read(lyricsOffsetProvider.notifier);
     final supportsSpeed = notifier.supportsPlaybackSpeed;
     final supportsSkipSilence = notifier.supportsSkipSilence;
+    final scheme = Theme.of(context).colorScheme;
 
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              '播放设置',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                const Expanded(child: Text('倍速')),
-                if (!supportsSpeed)
-                  Text(
-                    '当前后端不支持',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.outline,
-                      fontSize: 12,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final speed in speedOptions)
-                  ChoiceChip(
-                    label: Text(speed == 1.0 ? '原速' : '${speed}x'),
-                    selected: (player.playbackSpeed - speed).abs() < 0.001,
-                    onSelected: supportsSpeed
-                        ? (_) => notifier.setPlaybackSpeed(speed)
-                        : null,
-                  ),
-              ],
-            ),
-            const Divider(height: 32),
-            const Text('A-B 循环'),
-            const SizedBox(height: 4),
-            Text(
-              'A ${_formatDuration(player.abLoopStart)} · '
-              'B ${_formatDuration(player.abLoopEnd)}',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.outline,
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: () => notifier.setAbLoopStart(),
-                  child: const Text('设 A'),
-                ),
-                OutlinedButton(
-                  onPressed: () => notifier.setAbLoopEnd(),
-                  child: const Text('设 B'),
-                ),
-                TextButton(
-                  onPressed:
-                      player.abLoopStart == null && player.abLoopEnd == null
-                      ? null
-                      : notifier.clearAbLoop,
-                  child: const Text('清除'),
-                ),
-              ],
-            ),
-            const Divider(height: 32),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('跳过静音'),
-              subtitle: Text(
-                supportsSkipSilence ? '自动略过歌曲中的无声片段' : '当前后端不支持',
-                style: const TextStyle(fontSize: 12),
-              ),
-              value: player.skipSilence,
-              onChanged: supportsSkipSilence
-                  ? (value) => notifier.setSkipSilence(value)
-                  : null,
-            ),
-            const Divider(height: 24),
-            const Text('歌词偏移'),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: '提前 0.5 秒',
-                  onPressed: () => offsetNotifier.adjust(lyricsOffsetStep),
-                  icon: const Icon(Icons.remove),
-                ),
-                Expanded(
-                  child: Text(
-                    _formatOffset(lyricsOffset),
-                    textAlign: TextAlign.center,
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('播放设置', style: AppText.section),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              const Expanded(child: Text('倍速')),
+              if (!supportsSpeed)
+                Text(
+                  '当前后端不支持',
+                  style: AppText.caption.copyWith(
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
-                IconButton(
-                  tooltip: '延后 0.5 秒',
-                  onPressed: () => offsetNotifier.adjust(-lyricsOffsetStep),
-                  icon: const Icon(Icons.add),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final speed in speedOptions)
+                AppChip(
+                  label: speed == 1.0 ? '原速' : '${speed}x',
+                  selected: (player.playbackSpeed - speed).abs() < 0.001,
+                  onTap: supportsSpeed
+                      ? () => notifier.setPlaybackSpeed(speed)
+                      : null,
                 ),
-                TextButton(
-                  onPressed: lyricsOffset == Duration.zero
-                      ? null
-                      : offsetNotifier.reset,
-                  child: const Text('归零'),
+            ],
+          ),
+          const Divider(height: 32),
+          const Text('A-B 循环'),
+          const SizedBox(height: 4),
+          Text(
+            'A ${_formatDuration(player.abLoopStart)} · '
+            'B ${_formatDuration(player.abLoopEnd)}',
+            style: AppText.caption.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              AppButton(
+                label: '设 A',
+                variant: AppButtonVariant.outline,
+                onPressed: () => notifier.setAbLoopStart(),
+              ),
+              AppButton(
+                label: '设 B',
+                variant: AppButtonVariant.outline,
+                onPressed: () => notifier.setAbLoopEnd(),
+              ),
+              AppButton(
+                label: '清除',
+                variant: AppButtonVariant.ghost,
+                onPressed:
+                    player.abLoopStart == null && player.abLoopEnd == null
+                    ? null
+                    : notifier.clearAbLoop,
+              ),
+            ],
+          ),
+          const Divider(height: 32),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('跳过静音'),
+            subtitle: Text(
+              supportsSkipSilence ? '自动略过歌曲中的无声片段' : '当前后端不支持',
+              style: AppText.caption,
+            ),
+            value: player.skipSilence,
+            onChanged: supportsSkipSilence
+                ? (value) => notifier.setSkipSilence(value)
+                : null,
+          ),
+          const Divider(height: 24),
+          const Text('歌词偏移'),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              IconButton(
+                tooltip: '提前 0.5 秒',
+                onPressed: () => offsetNotifier.adjust(lyricsOffsetStep),
+                icon: const Icon(Icons.remove),
+              ),
+              Expanded(
+                child: Text(
+                  _formatOffset(lyricsOffset),
+                  textAlign: TextAlign.center,
                 ),
-              ],
-            ),
-            Text(
-              '歌词比人声慢时点「+」，快时点「−」，范围 ±5 秒。',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.outline,
-                fontSize: 12,
               ),
-            ),
-            const Divider(height: 32),
-            // 三态 / 字号 / 行距 / 缓存清理（W2-A）。独立 widget：这些控件不碰
-            // player 状态，放在独立文件里也让它们可单独测。TTL 天数与清理回调都
-            // 从播放 feature 注入，`lib/lyrics` 因此不反向依赖本 feature。
-            LyricsOptionsSection(
-              purge: purgeExpiredLyricsCache,
-              cacheTtlDays: lyricsCacheTtl.inDays,
-            ),
-            const Divider(height: 24),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const Key('lyrics-share-card'),
-                onPressed: () => _shareLyricsCard(context, ref),
-                icon: const Icon(Icons.ios_share),
-                label: const Text('分享歌词图'),
+              IconButton(
+                tooltip: '延后 0.5 秒',
+                onPressed: () => offsetNotifier.adjust(-lyricsOffsetStep),
+                icon: const Icon(Icons.add),
               ),
+              AppButton(
+                label: '归零',
+                variant: AppButtonVariant.ghost,
+                onPressed: lyricsOffset == Duration.zero
+                    ? null
+                    : offsetNotifier.reset,
+              ),
+            ],
+          ),
+          Text(
+            '歌词比人声慢时点「+」，快时点「−」，范围 ±5 秒。',
+            style: AppText.caption.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const Divider(height: 32),
+          // 三态 / 字号 / 行距 / 缓存清理（W2-A）。独立 widget：这些控件不碰
+          // player 状态，放在独立文件里也让它们可单独测。TTL 天数与清理回调都
+          // 从播放 feature 注入，`lib/lyrics` 因此不反向依赖本 feature。
+          LyricsOptionsSection(
+            purge: purgeExpiredLyricsCache,
+            cacheTtlDays: lyricsCacheTtl.inDays,
+          ),
+          const Divider(height: 24),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AppButton(
+              key: const Key('lyrics-share-card'),
+              label: '分享歌词图',
+              icon: Icons.ios_share,
+              variant: AppButtonVariant.ghost,
+              onPressed: () => _shareLyricsCard(context, ref),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/player/presentation/providers/player_provider.dart';
+import 'desktop_command_palette.dart';
 import 'desktop_panel_provider.dart';
 
 /// Global keyboard shortcuts for the desktop shell.
@@ -30,10 +31,13 @@ class DesktopShortcutScope extends ConsumerWidget {
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.space): _TogglePlayIntent(),
-        SingleActivator(LogicalKeyboardKey.space, control: true): _TogglePlayIntent(),
+        SingleActivator(LogicalKeyboardKey.space, control: true):
+            _TogglePlayIntent(),
         SingleActivator(LogicalKeyboardKey.escape): _DismissIntent(),
-        SingleActivator(LogicalKeyboardKey.keyF, control: true): _SearchIntent(),
-        SingleActivator(LogicalKeyboardKey.keyK, control: true): _SearchIntent(),
+        SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _SearchIntent(),
+        SingleActivator(LogicalKeyboardKey.keyK, control: true):
+            _CommandPaletteIntent(),
         SingleActivator(LogicalKeyboardKey.keyB, control: true):
             _ToggleSidebarIntent(),
         SingleActivator(LogicalKeyboardKey.keyS, control: true):
@@ -60,6 +64,12 @@ class DesktopShortcutScope extends ConsumerWidget {
               }
               final router = GoRouter.of(context);
               if (router.canPop()) router.pop();
+              return null;
+            },
+          ),
+          _CommandPaletteIntent: CallbackAction<_CommandPaletteIntent>(
+            onInvoke: (_) {
+              showDesktopCommandPalette(context, ref);
               return null;
             },
           ),
@@ -110,6 +120,10 @@ class DesktopShortcutScope extends ConsumerWidget {
 
 class _TogglePlayIntent extends Intent {
   const _TogglePlayIntent();
+}
+
+class _CommandPaletteIntent extends Intent {
+  const _CommandPaletteIntent();
 }
 
 class _DismissIntent extends Intent {

@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mconnect/core/constants/app_constants.dart';
 import 'package:mconnect/core/diagnostics/diagnostics_export.dart';
+import 'package:mconnect/core/design/components/style_preview.dart';
 import 'package:mconnect/core/diagnostics/diagnostics_service.dart';
 import 'package:mconnect/core/theme/app_background.dart';
 import 'package:mconnect/core/theme/app_text.dart';
@@ -21,6 +22,9 @@ import 'package:mconnect/core/theme/app_background_provider.dart';
 import 'package:mconnect/core/theme/app_theme.dart';
 import 'package:mconnect/core/theme/platform_accent.dart';
 import 'package:mconnect/core/theme/theme_provider.dart';
+import 'package:mconnect/core/design/animation_preference.dart';
+import 'package:mconnect/core/design/components/app_chip.dart';
+import 'package:mconnect/core/desktop/desktop_shell_policy.dart';
 import 'package:mconnect/core/theme/ui_style_provider.dart';
 import 'package:mconnect/core/utils/snackbar_helper.dart';
 import 'package:mconnect/features/auth/presentation/providers/auth_provider.dart';
@@ -379,7 +383,14 @@ class SettingsAppearancePage extends ConsumerWidget {
     final appBackgroundNotifier = ref.read(
       appBackgroundSettingsProvider.notifier,
     );
-    final uiStyleSettings = ref.watch(uiStyleProvider);
+    // On desktop the appearance page edits the Windows-scoped style; on the
+    // phone it edits the Android-scoped one. Same widget, one persisted choice
+    // per platform.
+    final uiStyleSettings = ref.watch(
+      DesktopShellPolicy.isEnabled
+          ? desktopDesignStyleProvider
+          : uiStyleProvider,
+    );
 
     return SettingsPageBody(
       embedded: embedded,
@@ -428,10 +439,55 @@ class SettingsAppearancePage extends ConsumerWidget {
           _SectionHeader(context.l10n.uiStyle),
           _UiStyleTile(
             selected: uiStyleSettings.style,
-            onSelected: (style) =>
-                ref.read(uiStyleProvider.notifier).setStyle(style),
+            onSelected: (style) => DesktopShellPolicy.isEnabled
+                // The desktop shell keeps its own choice: a user may prefer
+                // liquid glass on the phone and flat on the desktop.
+                ? ref
+                      .read(desktopDesignStyleProvider.notifier)
+                      .setStyle(style)
+                : ref.read(uiStyleProvider.notifier).setStyle(style),
           ),
         ],
+        // Motion preference is shared by both platforms: the OS flag is a blunt
+        // global switch, and a user who turned it off for battery should still
+        // be able to opt back into page transitions (and the reverse).
+        const Divider(),
+        _SectionHeader(context.l10n.animationSection),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final preference in AnimationPreference.values)
+                    AppChip(
+                      label: switch (preference) {
+                        AnimationPreference.system => context.l10n.animationSystem,
+                        AnimationPreference.full => context.l10n.animationFull,
+                        AnimationPreference.reduced =>
+                          context.l10n.animationReduced,
+                      },
+                      selected:
+                          ref.watch(animationPreferenceProvider) == preference,
+                      onTap: () => ref
+                          .read(animationPreferenceProvider.notifier)
+                          .setPreference(preference),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                context.l10n.animationHint,
+                style: AppText.caption.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1671,33 +1727,40 @@ class _ThemeTile extends StatelessWidget {
 
 /// Material / Miuix switch for the app chrome.
 ///
-/// Mirrors [_ThemeTile]'s interaction exactly; it is appended after the
-/// existing appearance controls and leaves their structure, keys and copy
-/// untouched.
+/// The flat / glass choice, rendered as two preview cards.
+///
+/// The two `ListTile`s this replaces only *named* the styles ("扁平化" /
+/// "液态玻璃"), so the user had to apply one, leave the page and come back to
+/// see what it did. Each card now draws a 96 × 64 miniature of the chrome it
+/// applies — navigation capsule, song row, button — and the tap still routes
+/// through [onSelected], so the platform-specific provider wiring above is
+/// unchanged.
+///
+/// The `ui-style-tile` key stays on the outer box: existing tests scroll to it
+/// before asserting, and moving the key onto a card would break them for a
+/// reason unrelated to what they check.
 class _UiStyleTile extends StatelessWidget {
-  final UiStyle selected;
-  final ValueChanged<UiStyle> onSelected;
+  final DesignStyle selected;
+  final ValueChanged<DesignStyle> onSelected;
 
   const _UiStyleTile({required this.selected, required this.onSelected});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final l = context.l10n;
+    return Padding(
       key: const Key('ui-style-tile'),
-      children: [
-        _ThemeTile(
-          title: context.l10n.uiStyleMaterial,
-          icon: Icons.widgets_outlined,
-          selected: selected == UiStyle.material,
-          onTap: () => onSelected(UiStyle.material),
-        ),
-        _ThemeTile(
-          title: context.l10n.uiStyleMiuix,
-          icon: Icons.auto_awesome_mosaic_outlined,
-          selected: selected == UiStyle.miuix,
-          onTap: () => onSelected(UiStyle.miuix),
-        ),
-      ],
+      // ListTile used to supply this inset; the cards are not tiles, so it has
+      // to be explicit or they would sit flush against the section edges.
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: StylePreviewPicker(
+        selected: selected,
+        onSelected: onSelected,
+        flatTitle: l.uiStyleMaterial,
+        flatDescription: l.uiStyleMaterialHint,
+        glassTitle: l.uiStyleMiuix,
+        glassDescription: l.uiStyleMiuixHint,
+      ),
     );
   }
 }

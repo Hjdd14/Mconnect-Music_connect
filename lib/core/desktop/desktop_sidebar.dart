@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/library/presentation/providers/my_playlists_provider.dart';
 import '../../l10n/l10n.dart';
+import '../design/components/app_skeleton.dart';
+import '../design/design_tokens.dart';
 import '../theme/theme_provider.dart';
 import 'desktop_panel_provider.dart';
 import 'desktop_shell_policy.dart';
@@ -40,7 +42,9 @@ class DesktopSidebar extends ConsumerWidget {
     final windowWidth = MediaQuery.sizeOf(context).width;
     final canToggle = windowWidth >= DesktopShellPolicy.sidebarLabelBreakpoint;
 
-    return SizedBox(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
       width: width,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -266,7 +270,9 @@ class _PlaylistSectionState extends ConsumerState<_PlaylistSection> {
           if (!widget.alwaysCompact && state.playlists.length > _collapsedCount)
             InkWell(
               onTap: () => setState(() => _expanded = !_expanded),
-              borderRadius: DesktopRadii.smAll,
+              borderRadius: BorderRadius.circular(
+                DesignTokens.of(context).tileRadius,
+              ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 child: Icon(
@@ -364,11 +370,23 @@ class _PlaylistRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final scheme = Theme.of(context).colorScheme;
+    final tokens = DesignTokens.of(context);
+    // The selected row takes the same treatment as `AppChip`'s selected state,
+    // so "picked" reads identically in the rail and in a filter row. The row is
+    // still 30 dp with its original hit area; only the fill and the ink radius
+    // change.
+    final radius = BorderRadius.circular(tokens.tileRadius);
+    final fill = selected
+        ? (tokens.glass
+              ? scheme.primaryContainer.withValues(alpha: 0.78)
+              : scheme.primaryContainer)
+        : Colors.transparent;
     return Material(
-      color: Colors.transparent,
+      color: fill,
+      borderRadius: radius,
       child: InkWell(
         onTap: onTap,
-        borderRadius: DesktopRadii.smAll,
+        borderRadius: radius,
         hoverColor: scheme.onSurface.withValues(alpha: 0.06),
         child: Container(
           height: 30,
@@ -378,7 +396,9 @@ class _PlaylistRow extends StatelessWidget {
               Icon(
                 Icons.queue_music,
                 size: 15,
-                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                color: selected
+                    ? scheme.onPrimaryContainer
+                    : scheme.onSurfaceVariant,
               ),
               const SizedBox(width: DesktopSpacing.sm),
               Expanded(
@@ -387,7 +407,9 @@ class _PlaylistRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: DesktopText.caption.copyWith(
-                    color: selected ? scheme.primary : scheme.onSurface,
+                    color: selected
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurface,
                   ),
                 ),
               ),
@@ -411,32 +433,16 @@ class _PlaylistRowSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: DesktopSpacing.sm,
-        vertical: 6,
-      ),
+    // The two plates come from the shared skeleton component: same geometry as
+    // before (14 dp square + a 10 dp bar), but the fill is the token overlay and
+    // there is no third hand-mixed grey in the app.
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: DesktopSpacing.sm, vertical: 6),
       child: Row(
         children: [
-          Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(width: DesktopSpacing.sm),
-          Expanded(
-            child: Container(
-              height: 10,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-          ),
+          AppSkeleton(height: 14, width: 14, shimmer: false),
+          SizedBox(width: DesktopSpacing.sm),
+          Expanded(child: AppSkeleton(height: 10, shimmer: false)),
         ],
       ),
     );
@@ -459,7 +465,7 @@ class _PlaylistMessage extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
       onTap: onRetry,
-      borderRadius: DesktopRadii.smAll,
+      borderRadius: BorderRadius.circular(DesignTokens.of(context).tileRadius),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: DesktopSpacing.sm,
@@ -554,8 +560,9 @@ class _Brand extends StatelessWidget {
     final l = context.l10n;
 
     final brand = Row(
-      mainAxisAlignment:
-          collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+      mainAxisAlignment: collapsed
+          ? MainAxisAlignment.center
+          : MainAxisAlignment.start,
       children: [
         Container(
           width: 30,
@@ -596,7 +603,9 @@ class _Brand extends StatelessWidget {
             color: Colors.transparent,
             child: InkWell(
               onTap: canToggle ? onToggle : () => context.go('/'),
-              borderRadius: DesktopRadii.smAll,
+              borderRadius: BorderRadius.circular(
+                DesignTokens.of(context).tileRadius,
+              ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: brand,
@@ -619,7 +628,9 @@ class _Brand extends StatelessWidget {
               color: Colors.transparent,
               child: InkWell(
                 onTap: () => context.go('/'),
-                borderRadius: DesktopRadii.smAll,
+                borderRadius: BorderRadius.circular(
+                  DesignTokens.of(context).tileRadius,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: brand,
@@ -698,16 +709,28 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = _SidebarDensity.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final foreground = selected ? scheme.primary : scheme.onSurfaceVariant;
+    final tokens = DesignTokens.of(context);
+    // Selected rows now sit on `primaryContainer` (the AppChip treatment), so
+    // the label/icon use its paired `onPrimaryContainer` — primary text on a
+    // primary container is not the M3 pair and loses contrast in dark mode.
+    final foreground = selected
+        ? scheme.onPrimaryContainer
+        : scheme.onSurfaceVariant;
+    // Same selected treatment as `AppChip` and the playlist rows: the token's
+    // radius, the chip's primary-container fill. Row height, padding and the
+    // 2 dp leading indicator are untouched.
+    final radius = BorderRadius.circular(tokens.tileRadius);
+    final fill = !selected
+        ? null
+        : tokens.glass
+        ? scheme.primaryContainer.withValues(alpha: 0.78)
+        : scheme.primaryContainer;
     final contents = Container(
       height: compact ? 30 : 36,
       padding: EdgeInsets.symmetric(
         horizontal: collapsed ? 0 : DesktopSpacing.sm,
       ),
-      decoration: BoxDecoration(
-        color: selected ? scheme.primary.withValues(alpha: 0.12) : null,
-        borderRadius: DesktopRadii.smAll,
-      ),
+      decoration: BoxDecoration(color: fill, borderRadius: radius),
       child: Row(
         mainAxisAlignment: collapsed
             ? MainAxisAlignment.center
@@ -737,7 +760,9 @@ class _NavItem extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: DesktopText.body.copyWith(
-                  color: selected ? scheme.primary : scheme.onSurface,
+                  color: selected
+                      ? scheme.onPrimaryContainer
+                      : scheme.onSurface,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),
@@ -751,7 +776,7 @@ class _NavItem extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap ?? () => context.go(path),
-        borderRadius: DesktopRadii.smAll,
+        borderRadius: radius,
         hoverColor: scheme.onSurface.withValues(alpha: 0.06),
         child: contents,
       ),
@@ -779,13 +804,14 @@ class _ThemeToggle extends ConsumerWidget {
     final icon = isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined;
     final label = isDark ? '切换到浅色' : '切换到深色';
 
+    final radius = BorderRadius.circular(DesignTokens.of(context).tileRadius);
     final button = Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: () => ref
             .read(themeSettingsProvider.notifier)
             .setMode(isDark ? ThemeMode.light : ThemeMode.dark),
-        borderRadius: DesktopRadii.smAll,
+        borderRadius: radius,
         hoverColor: Theme.of(context).colorScheme.onSurface
             .withValues(alpha: 0.06),
         child: Container(
@@ -834,7 +860,9 @@ class _AccountChip extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => context.go('/settings/accounts'),
-        borderRadius: DesktopRadii.smAll,
+        borderRadius: BorderRadius.circular(
+          DesignTokens.of(context).tileRadius,
+        ),
         hoverColor: scheme.onSurface.withValues(alpha: 0.06),
         child: Container(
           height: compact ? 34 : 40,

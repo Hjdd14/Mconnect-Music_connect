@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
 import 'desktop_tokens.dart';
+import '../design/animation_preference.dart';
 import 'desktop_song_table.dart';
 
 /// Loading placeholder for the desktop song table.
@@ -23,7 +24,7 @@ class DesktopSongTableSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = prefersReducedMotion(context);
     final base = scheme.surfaceContainerHighest.withValues(alpha: 0.55);
 
     Widget box(double width, double height, {double radius = 4}) => Container(

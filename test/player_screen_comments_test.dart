@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mconnect/core/design/components/app_slider.dart';
 import 'package:mconnect/features/comments/presentation/providers/comments_settings_provider.dart';
 import 'package:mconnect/features/comments/presentation/widgets/comments_sheet.dart';
 import 'package:mconnect/features/library/presentation/providers/my_playlists_provider.dart';
@@ -74,6 +75,32 @@ Future<void> _pumpPlayerScreen(
 }
 
 void main() {
+  testWidgets('进度条是 AppSlider，圆形播放键仍在且可点', (tester) async {
+    await _pumpPlayerScreen(tester, platform: FakeMusicPlatform());
+
+    // 1. The progress bar is the shared skin, not a raw Slider.
+    expect(find.byType(AppSlider), findsOneWidget);
+    final slider = tester.widget<AppSlider>(find.byType(AppSlider));
+    expect(slider.onChangeEnd, isNotNull, reason: '拖动结束必须仍然会 seek');
+    expect(slider.onChanged, isNotNull);
+
+    // 2. The brand disc is still there: one play glyph, inside an enabled
+    // IconButton. `onPressed == null` is how Flutter renders a disabled button,
+    // so a non-null handler is exactly "still clickable".
+    final playIcon = find.byIcon(Icons.play_arrow);
+    expect(playIcon, findsOneWidget, reason: '播放键不能在这一轮里消失');
+    final playButton = find
+        .ancestor(of: playIcon, matching: find.byType(IconButton))
+        .first;
+    final button = tester.widget<IconButton>(playButton);
+    expect(button.onPressed, isNotNull, reason: 'onPressed==null 就是禁用');
+    expect(
+      tester.getSize(playButton).shortestSide,
+      greaterThanOrEqualTo(48),
+      reason: '圆形播放键的命中区不能因为换材质而缩小',
+    );
+  });
+
   testWidgets('播放页 icon 组里出现评论入口', (tester) async {
     await _pumpPlayerScreen(
       tester,

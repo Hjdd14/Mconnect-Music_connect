@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../design/components/app_sheet.dart';
 import '../../l10n/l10n.dart';
 import '../../models/song.dart';
 
@@ -20,10 +21,26 @@ enum SongAction {
 /// *presenting* the choices; the interaction workstream owns what each choice
 /// does (and its tests), so a caller gets a [SongAction] back and dispatches it.
 ///
-/// Note `useRootNavigator: true`: the shell hosts go_router's nested navigator,
-/// and a sheet pushed onto that nested navigator is painted under the bottom
-/// navigation capsules (this was fixed once already for modal sheets — see the
-/// v1.3.2 notes in `docs/mconnect-improvement-plan.md`).
+/// ## What the 2026-12-11 redesign changed, and what it did **not**
+///
+/// The sheet now goes through [showAppSheet], so its plate, top radius, scrim,
+/// drag handle and "root navigator" rule come from the shared component instead
+/// of this file's own `showModalBottomSheet` call. **The return protocol is
+/// untouched**: tapping a row still pops the sheet with the same [SongAction]
+/// value, and `isLocal`/`isLiked`/`isDownloaded` still decide the same rows.
+/// Callers (`core/share/song_actions.dart`) switch on those six values, so a
+/// renamed or re-routed value would be a silent behaviour change.
+///
+/// ## Why the rows are still [ListTile]s
+///
+/// A menu row is a *list row* (icon + label, 48 dp, no fill), not a button. Turning
+/// the six rows into [AppButton]s would change the sheet from a menu into a
+/// button stack — a layout change, which this batch deliberately does not make.
+/// The material (plate, rim, radius, handle) is what moves to tokens here.
+///
+/// `useRootNavigator` note: [showAppSheet] defaults to the root navigator, which
+/// is the fix for the v1.3.2 bug where a sheet pushed onto go_router's nested
+/// navigator was painted under the bottom navigation capsules.
 Future<SongAction?> showSongActionsSheet(
   BuildContext context, {
   required Song song,
@@ -31,80 +48,71 @@ Future<SongAction?> showSongActionsSheet(
   bool isDownloaded = false,
   bool isLocal = false,
 }) {
-  return showModalBottomSheet<SongAction>(
+  return showAppSheet<SongAction>(
     context: context,
-    useRootNavigator: true,
-    showDragHandle: true,
     builder: (sheetContext) {
-      final theme = Theme.of(sheetContext);
       // Every song list in the app shows this menu, so its labels live in the
       // shared `common*` group (docs/i18n-migration-plan.md §1.2 rule 3) — later
       // batches only reference them instead of writing the same strings again.
       final l = sheetContext.l10n;
-      return SafeArea(
-        // Scrollable on purpose: `showModalBottomSheet` caps an unscrollable
-        // sheet at 9/16 of the screen, and this menu's six rows plus the header
-        // and drag handle exceed that on a 360x800 phone (measured: 417px of
-        // content in a 402px limit), which pushed the last action out of reach.
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: Text(
-                  song.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
-                ),
-                subtitle: Text(
-                  song.artistNames,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+      return SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                song.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(sheetContext).textTheme.titleSmall,
               ),
-              const Divider(height: 1),
+              subtitle: Text(
+                song.artistNames,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Divider(height: 1),
+            _ActionTile(
+              icon: Icons.playlist_play,
+              label: l.commonPlayNext,
+              action: SongAction.playNext,
+            ),
+            if (!isLocal)
               _ActionTile(
-                icon: Icons.playlist_play,
-                label: l.commonPlayNext,
-                action: SongAction.playNext,
+                icon: Icons.playlist_add,
+                label: l.commonAddToPlaylist,
+                action: SongAction.addToPlaylist,
               ),
-              if (!isLocal)
-                _ActionTile(
-                  icon: Icons.playlist_add,
-                  label: l.commonAddToPlaylist,
-                  action: SongAction.addToPlaylist,
-                ),
-              if (!isLocal)
-                _ActionTile(
-                  icon: isDownloaded
-                      ? Icons.download_done
-                      : Icons.download_outlined,
-                  label: isDownloaded ? l.commonDownloaded : l.commonDownload,
-                  action: SongAction.download,
-                  enabled: !isDownloaded,
-                ),
-              if (!isLocal)
-                _ActionTile(
-                  icon: isLiked ? Icons.favorite : Icons.favorite_border,
-                  label: isLiked ? l.commonUnlike : l.commonLike,
-                  action: SongAction.toggleLike,
-                ),
+            if (!isLocal)
               _ActionTile(
-                icon: Icons.link,
-                label: l.commonCopyLink,
-                action: SongAction.copyLink,
+                icon: isDownloaded
+                    ? Icons.download_done
+                    : Icons.download_outlined,
+                label: isDownloaded ? l.commonDownloaded : l.commonDownload,
+                action: SongAction.download,
+                enabled: !isDownloaded,
               ),
-              if (!isLocal)
-                _ActionTile(
-                  icon: Icons.share_outlined,
-                  // Reuses the existing `share` key (zh/en already translated).
-                  label: l.share,
-                  action: SongAction.share,
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
+            if (!isLocal)
+              _ActionTile(
+                icon: isLiked ? Icons.favorite : Icons.favorite_border,
+                label: isLiked ? l.commonUnlike : l.commonLike,
+                action: SongAction.toggleLike,
+              ),
+            _ActionTile(
+              icon: Icons.link,
+              label: l.commonCopyLink,
+              action: SongAction.copyLink,
+            ),
+            if (!isLocal)
+              _ActionTile(
+                icon: Icons.share_outlined,
+                // Reuses the existing `share` key (zh/en already translated).
+                label: l.share,
+                action: SongAction.share,
+              ),
+            const SizedBox(height: 8),
+          ],
         ),
       );
     },
@@ -130,6 +138,8 @@ class _ActionTile extends StatelessWidget {
       leading: Icon(icon),
       title: Text(label),
       enabled: enabled,
+      // Root navigator: the sheet lives on it (see showAppSheet), so the pop has
+      // to target the same navigator that pushed it.
       onTap: enabled
           ? () => Navigator.of(context, rootNavigator: true).pop(action)
           : null,
