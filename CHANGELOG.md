@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026-12-16（v1.7.1，build 36） - Android 修复与全屏播放页歌词改版
+
+> 版本 1.7.1+36（同日补丁保持同一版本号）。只改前端展示与交互，接口不变。
+
+### Android 修复
+
+- **二级页返回动画**：进入与退场共用同一条 `AppMotionPage` 路由动画（`AnimationBehavior.preserve`），系统关闭动画时返回也会滑出，不再闪现。
+- **播放/暂停键偏心**：改为固定 52dp 圆 + 居中图标，`play_arrow`/`pause` 都与圆心同心。
+- **悬浮歌词不染色（根因）**：网易云 YRC 逐字歌词的 `(start,dur,flags)` 分片起始是**歌曲绝对时间**，解析器却当成"相对行首"再 `lineStart + chunkStart`，字时间轴整体翻倍 → `playedFraction` 永远为 0，主歌词和译文都停在底色。修复为直接使用绝对毫秒（`lib/lyrics/models/lyrics_line.dart`），应用内逐字歌词与悬浮窗一并恢复。
+- **悬浮歌词动画选项**：设置 → 悬浮歌词新增与桌面歌词工作室同源的行切换动画、自适应/自定义时长、缓动、减少动态效果。
+- **关闭歌词下半栏瞬移**：中部改为固定高度槽位，歌名/歌手/来源角标/音质块并入封面分支一起切换；进度条、时间、播放键在切换全程不移动。
+- **全屏播放器高光描边被屏幕 R 角裁切**：Android 12+ 通过 `mconnect/display#getRoundedCornerRadius` 读取物理圆角，玻璃层用同半径的 `LiquidRoundedSuperellipse`；读不到圆角时移除该高光层。
+- **悬浮歌词长句滚动**：移除无限循环的跑马灯；长句由独立的 `HorizontalScrollView` 按已唱进度横向滚动（行首在左、唱到结尾正好滚到末尾，已唱位置始终可见），暂停/拖进度时随之停住或跳转，主歌词与译文同样处理；短句仍保持居中。
+
+- **左右滑动切换页面时底部栏不同步**：滑动由 HomeScreen 的 PageView 驱动，原先只改本地 `_currentIndex` 并 `context.go`，壳层底部栏的 `_tabIndex` 没有可靠更新，胶囊/下划线停留在上一项。现在 `TabHostScope` 新增 `onTabChanged`，滑动落页时由 AppRouteShell 自己 `setState` 更新 `_tabIndex` 并同步地址；Material 与液态玻璃两种风格都生效。
+
+### 全屏播放页歌词
+
+- 点击页面空白/封面/歌词区即可切换封面与歌词。
+- 去掉歌词外框，歌词铺满播放页；当前句圆角胶囊高亮，左侧显示句首时间、右侧显示播放中指示，译文同步逐字染色（网易云音乐样式）。
+- 左下角新增「译」开关，一键切换双语/原文。
+
+### 门禁
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze --no-pub` | No issues found! |
+| `flutter test --no-pub -j 1` | 全绿（本轮 2341 passed / 11 skipped） |
+| 产物 | `dist/1.7.1/` |
+
 ## 2026-12-12（v1.7.0，build 35） - 1.7.0 正式打包：移除全部诊断探针、降低开销
 
 > 完整功能修复已在 build 34 落地（路由转场不再被系统"关闭动画"折叠）。
@@ -5304,7 +5334,8 @@ This change fixes two playback issues reported by the user:
 本轮修复从“我喜欢”等非首页页面反复进入播放器后，来源页面左上角返回键消失、安卓返回键直接退到桌面的导航栈问题�?
 ### 根因分析
 
-- `MiniPlayerBar` 进入播放器时使用 `context.push('/player?from=...')`，这一步会把播放器压到当前页面栈上�?- `PlayerScreen._returnToSource()` 旧逻辑优先执行 `context.go(from)`。`go()` 会替换整个路由栈，而不是弹出播放器�?- 因此�?`/likes` 返回时，视觉上回到了“我喜欢”，但这个页面已经变成根页面，`AppBar` 自动返回键消失；安卓系统返回键也会直接退出应用�?- 该问题不只影响“我喜欢”，所有通过 mini 播放器进入播放器的非首页页面都有同类风险，例如听歌历史、设置、歌单详情等�?
+- **安卓系统返回（任意层级）**：MainActivity 显式设置 `android:enableOnBackInvokedCallback="false"`。仅删除该属性在 Android 15+（targetSdk 35+ 默认开启预测返回）上仍会跳过 Flutter 弹栈，导致三级页（歌单列表 → 具体歌单）返回直接回桌面；显式关闭后系统返回统一走 Flutter popRoute → go_router 嵌套 Navigator，每按一次只退一级，二级、三级及更深层级都回到上级页面。
+
 ### 修改内容
 
 - `lib/features/player/presentation/screens/player_screen.dart`

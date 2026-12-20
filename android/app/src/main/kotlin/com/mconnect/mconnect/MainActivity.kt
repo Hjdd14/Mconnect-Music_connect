@@ -27,6 +27,7 @@ class MainActivity : AudioServiceActivity() {
     private val fileOpenerChannel = "com.mconnect.mconnect/file_opener"
     private val localMusicChannel = "com.mconnect.mconnect/local_music"
     private val floatingLyricsChannel = "com.mconnect.mconnect/floating_lyrics"
+    private val displayChannel = "com.mconnect.mconnect/display"
     private val playbackKeepAliveChannel = "com.mconnect.mconnect/playback_keep_alive"
     private val localMusicRequestCode = 4108
     private var floatingLyricsController: FloatingLyricsController? = null
@@ -114,6 +115,17 @@ class MainActivity : AudioServiceActivity() {
                     }
                 when (call.method) {
                     "setPlaying" -> controller.setPlaying(call.arguments, result)
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Physical display corner radius (dp) for the full-screen player's glass
+        // rim: on Android 12+ the window knows its rounded corners; older
+        // versions report null and Dart falls back to removing the rim layer.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, displayChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getRoundedCornerRadius" -> result.success(roundedCornerRadiusDp())
                     else -> result.notImplemented()
                 }
             }
@@ -282,6 +294,34 @@ class MainActivity : AudioServiceActivity() {
             index[path] = longArrayOf(mtime, size)
         }
         return index
+    }
+
+    /**
+     * The largest rounded screen corner in logical pixels, or null when the
+     * platform cannot report it (Android < 12, headless, or no rounded corners).
+     * Used only to shape the full-screen player's liquid-glass rim so it follows
+     * the physical screen edge instead of being cut off by it.
+     */
+    private fun roundedCornerRadiusDp(): Double? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+            return null
+        }
+        val insets = window.decorView.rootWindowInsets ?: return null
+        val corners = intArrayOf(
+            android.view.RoundedCorner.POSITION_TOP_LEFT,
+            android.view.RoundedCorner.POSITION_TOP_RIGHT,
+            android.view.RoundedCorner.POSITION_BOTTOM_LEFT,
+            android.view.RoundedCorner.POSITION_BOTTOM_RIGHT,
+        )
+        var maxPx = 0f
+        for (corner in corners) {
+            val radius = (insets.getRoundedCorner(corner)?.radius ?: 0f).toFloat()
+            if (radius > maxPx) maxPx = radius
+        }
+        if (maxPx <= 0f) return null
+        val density = resources.displayMetrics.density
+        if (density <= 0f) return null
+        return (maxPx / density).toDouble()
     }
 
     private fun openFile(path: String?, result: MethodChannel.Result) {

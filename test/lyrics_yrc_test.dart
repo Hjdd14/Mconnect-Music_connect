@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mconnect/lyrics/models/lyrics_bundle.dart';
+import 'package:mconnect/lyrics/lyrics_progress.dart';
 import 'package:mconnect/lyrics/models/lyrics_line.dart';
 
 /// W2-A：网易云 `yrc`（逐字）与 `romalrc`（罗马音）。
@@ -8,12 +9,14 @@ import 'package:mconnect/lyrics/models/lyrics_line.dart';
 /// 这里用自建的小样本（不含任何真实歌词正文）。
 void main() {
   group('yrc parser', () {
-    // `[行起始,行长](chunk 相对起始,chunk 时长,flags)文本`
+    // `[行起始,行长](chunk 绝对起始,chunk 时长,flags)文本` — chunk 起始是歌曲
+    // 绝对时间（与行首同一时间轴），不是相对行首。真实响应示例：
+    // `[8810,1730](8810,300,0)起(9110,280,0)来…`
     const yrc =
         '[0,232](0,232,0)制作人\n'
         '[232,232](232,232,0)作词\n'
-        '[1000,1000](0,400,0)你(400,600,0)好\n'
-        '[2500,1200](0,600,0)再(600,600,0)见\n';
+        '[1000,1000](1000,400,0)你(1400,600,0)好\n'
+        '[2500,1200](2500,600,0)再(3100,600,0)见\n';
 
     test('parses the line window and the per-chunk word timings', () {
       final document = LyricsDocument.parse(yrc, LyricsFormat.yrc);
@@ -28,7 +31,7 @@ void main() {
       expect(document.lines[2].timestamp, const Duration(milliseconds: 1000));
       final words = document.lines[2].words!;
       expect(words.map((word) => word.word), ['你', '好']);
-      // chunk 起始是相对行首的：1000 + 0 / 1000 + 400。
+      // chunk 起始是绝对时间：1000 / 1400。
       expect(words[0].start, const Duration(milliseconds: 1000));
       expect(words[0].duration, const Duration(milliseconds: 400));
       expect(words[1].start, const Duration(milliseconds: 1400));
@@ -45,6 +48,23 @@ void main() {
         expect(document.lines.first.timestamp, Duration.zero);
       },
     );
+
+    test('the played sweep starts inside a real YRC line (absolute chunks)', () {
+      // 真机回归：YRC 分片若被误当相对时间再加一次行首，整个字时间轴会翻倍，
+      // playedFraction 永远是 0，悬浮歌词只剩底色。
+      const sample = '[8810,1730](8810,300,0)起(9110,280,0)来(9390,1150,0)！\n';
+      final document = LyricsDocument.parse(sample, LyricsFormat.yrc);
+      final line = document.lines.single;
+      expect(line.words, hasLength(3));
+      expect(line.words!.first.start, const Duration(milliseconds: 8810));
+
+      final progress = playedFraction(
+        line,
+        const Duration(milliseconds: 9500),
+      );
+      expect(progress, greaterThan(0.1));
+      expect(progress, lessThan(1.0));
+    });
 
     test('a chunk with an empty body is a gap, not a word', () {
       const withGap = '[0,900](0,300,0)前(300,300,0)(600,300,0)后';

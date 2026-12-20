@@ -3,108 +3,120 @@ import 'package:flutter/widgets.dart';
 import '../design/design_style.dart';
 import '../design/motion_scheme.dart';
 
-/// Builds the shared secondary-page route transition.
+/// Page whose route animation always plays.
 ///
-/// ## Why this owns its own controller
+/// Flutter's [AnimationController] defaults to [AnimationBehavior.preserve], which
+/// **jumps straight to the end** when the platform reports that animations
+/// should be disabled (Android "Remove animations" / animator duration scale 0).
+/// Route controllers are created by the framework, so neither the enter nor the
+/// pop animation can be fixed from a transitions builder alone — that is why the
+/// incoming page was animated by a local controller while popping still flashed.
 ///
-/// The route's own animation is unusable on a device whose "animator duration
-/// scale" is 0 (a common vendor/battery default). Flutter's [AnimationController]
-/// defaults to [AnimationBehavior.normal], which **jumps straight to the end**
-/// when accessibility reports that animations are disabled — and route
-/// animations are created by the framework, so their behaviour cannot be
-/// changed from here. That is why a 2.8 s transition completed in 8 ms on the
-/// emulator while every duration in our code read 2800 ms.
-///
-/// This widget therefore runs a local controller with
-/// [AnimationBehavior.preserve], so the transition always plays. The user's
-/// "Motion" setting decides the distance (full vs reduced), and the reduced
-/// branch still slides (a hard cut is what reads as a flash).
-///
-/// ## Masking contract
-///
-/// Only the incoming page moves; the outgoing page stays exactly where it is.
-/// The incoming page is fully opaque for the whole animation — no fade-in, which
-/// is what let two pages of text composite over each other in an earlier
-/// version. The distance only changes how much of the previous page is visible
-/// at the start; it can never make the two translucent.
-class AppPageTransition extends StatefulWidget {
-  const AppPageTransition({
+/// This page creates its own route and overrides [TransitionRoute.createAnimationController]
+/// with [AnimationBehavior.preserve]. Both directions now share one controller:
+/// pushing slides the new page in, popping slides it back out.
+class AppMotionPage<T> extends Page<T> {
+  const AppMotionPage({
     super.key,
     required this.child,
-    required this.scheme,
-    required this.reduceMotion,
+    required this.transitionsBuilder,
+    required this.transitionDuration,
+    required this.reverseTransitionDuration,
+    super.name,
+    super.arguments,
+    super.restorationId,
+    this.fullscreenDialog = false,
   });
 
   final Widget child;
-  final MotionScheme scheme;
-  final bool reduceMotion;
+  final Widget Function(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) transitionsBuilder;
+  final Duration transitionDuration;
+  final Duration reverseTransitionDuration;
+  final bool fullscreenDialog;
 
   @override
-  State<AppPageTransition> createState() => _AppPageTransitionState();
+  Route<T> createRoute(BuildContext context) => _AppMotionRoute<T>(this);
 }
 
-class _AppPageTransitionState extends State<AppPageTransition>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _curved;
+class _AppMotionRoute<T> extends PageRoute<T> {
+  _AppMotionRoute(AppMotionPage<T> page) : super(settings: page);
+
+  AppMotionPage<T> get _page => settings as AppMotionPage<T>;
 
   @override
-  void initState() {
-    super.initState();
-    final base = widget.scheme.forward;
-    _controller = AnimationController(
-      vsync: this,
-      duration: base,
-      // The whole point: do not let the OS "remove animations" flag collapse
-      // this into an instant swap.
+  Duration get transitionDuration => _page.transitionDuration;
+
+  @override
+  Duration get reverseTransitionDuration => _page.reverseTransitionDuration;
+
+  @override
+  bool get opaque => true;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  bool get fullscreenDialog => _page.fullscreenDialog;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  String? get barrierLabel => null;
+
+  /// The single place that keeps the OS "animations off" flag from turning a
+  /// push or a pop into a hard cut.
+  @override
+  AnimationController createAnimationController() {
+    return AnimationController(
+      duration: transitionDuration,
+      reverseDuration: reverseTransitionDuration,
+      debugLabel: _page.name ?? 'AppMotionPage',
+      vsync: navigator!,
       animationBehavior: AnimationBehavior.preserve,
     );
-    _curved = _controller.drive(
-      CurveTween(
-        curve: widget.reduceMotion ? Curves.easeOut : widget.scheme.curve,
-      ),
-    );
-    _controller.forward();
   }
 
   @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => Semantics(
+    scopesRoute: true,
+    explicitChildNodes: true,
+    child: _page.child,
+  );
 
   @override
-  Widget build(BuildContext context) {
-    final distance = widget.reduceMotion ? 0.10 : widget.scheme.enterSlide;
-    final scale = widget.reduceMotion ? 1.0 : widget.scheme.enterScale;
-
-    return AnimatedBuilder(
-      animation: _curved,
-      child: widget.child,
-      builder: (context, child) {
-        final t = 1 - _curved.value.clamp(0.0, 1.0);
-        Widget result = FractionalTranslation(
-          translation: Offset(distance * t, 0),
-          transformHitTests: true,
-          child: child,
-        );
-        if (scale != 1) {
-          result = Transform.scale(
-            scale: 1 + (scale - 1) * t,
-            child: result,
-          );
-        }
-        return result;
-      },
-    );
-  }
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => _page.transitionsBuilder(
+    context,
+    animation,
+    secondaryAnimation,
+    child,
+  );
 }
 
-/// Kept for call sites and tests: builds the same widget from the old inputs.
+/// Shared slide transition for the app's routes.
 ///
-/// [animation] is accepted for source compatibility but is intentionally not
-/// used to drive the entrance (see [AppPageTransition]); the route's controller
-/// is the one that collapses on reduced-motion devices.
+/// Driven by the route animation itself (forward on push, reverse on pop) so the
+/// exit moves in the opposite direction instead of disappearing. Only the
+/// incoming page moves while popping/pushing, and it stays fully opaque for the
+/// whole animation — no fade-in, which is what let two pages of text composite
+/// over each other in an earlier version.
 Widget buildAppPageTransition({
   required Animation<double> animation,
   required Animation<double> secondaryAnimation,
@@ -112,9 +124,27 @@ Widget buildAppPageTransition({
   required bool reduceMotion,
   MotionScheme? scheme,
 }) {
-  return AppPageTransition(
-    scheme: scheme ?? MotionScheme.forStyle(DesignStyle.flat),
-    reduceMotion: reduceMotion,
+  final resolved = scheme ?? MotionScheme.forStyle(DesignStyle.flat);
+  // Reduce motion keeps a visible slide (a hard cut reads as a flash) and only
+  // drops the scale settle.
+  final distance = reduceMotion ? 0.10 : resolved.enterSlide;
+  final scale = reduceMotion ? 1.0 : resolved.enterScale;
+  final curved = animation.drive(
+    CurveTween(curve: reduceMotion ? Curves.easeOut : resolved.curve),
+  );
+
+  Widget result = SlideTransition(
+    position: Tween<Offset>(
+      begin: Offset(distance, 0),
+      end: Offset.zero,
+    ).animate(curved),
     child: child,
   );
+  if (scale != 1) {
+    result = ScaleTransition(
+      scale: Tween<double>(begin: scale, end: 1).animate(curved),
+      child: result,
+    );
+  }
+  return result;
 }

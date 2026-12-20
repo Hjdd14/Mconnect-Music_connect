@@ -21,6 +21,29 @@ import 'package:mconnect/lyrics/models/lyrics_line.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('line-timed lyrics still carry a non-zero highlight fraction', () {
+    const document = LyricsDocument(
+      lines: [
+        LyricsLine(timestamp: Duration.zero, text: 'abcdef'),
+        LyricsLine(timestamp: Duration(seconds: 4), text: 'next'),
+      ],
+      format: LyricsFormat.lrc,
+    );
+    final payload = FloatingLyricsSyncController.payloadForPosition(
+      document,
+      const Duration(seconds: 2),
+    );
+    expect(payload.text, 'abcdef');
+    expect(payload.highlightProgress, closeTo(0.5, 0.01));
+
+    final json = payload.toJson(const FloatingLyricsSettings());
+    expect(json['highlightProgress'], closeTo(0.5, 0.01));
+    // The default highlight must remain yellow: if both colours were white the
+    // native sweep would be invisible even though the spans exist.
+    expect(json['highlightColor'], 0xFFFFD44A);
+    expect(json['textColor'], 0xFFFFFFFF);
+  });
+
   late Directory tempDir;
 
   setUp(() async {

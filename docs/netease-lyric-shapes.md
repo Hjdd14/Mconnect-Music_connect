@@ -52,8 +52,12 @@ Real line structure (values replaced with placeholders — the numbers are the s
 
 * the leading `[start,dur]` is the line's window in milliseconds (note: **no colons**, so
   it is not LRC and the existing `[mm:ss.xx]` regex will not match it);
-* each `(start,dur,flags)` triple is one chunk **relative to the line start**, and a line
-  carries one triple per chunk — this is the word-by-word timing;
+* each `(start,dur,flags)` triple is one chunk on the **absolute song timeline** (same
+  millisecond origin as `[start,dur]`), and a line carries one triple per chunk — this is
+  the word-by-word timing. Verified 2026-12-16 against real responses, e.g.
+  `[8810,1730](8810,300,0)起(9110,280,0)来(9390,1150,0)！`: the first chunk starts at the
+  line start. (The earlier note here said "relative to the line start"; adding both made
+  every word start twice as late and killed the played sweep on every YRC song.)
 * the first lines of a real payload are **credits** (`制作人`, `作词`, `作曲`), not lyrics,
   i.e. the parser must not assume line 0 is the first sung line.
 

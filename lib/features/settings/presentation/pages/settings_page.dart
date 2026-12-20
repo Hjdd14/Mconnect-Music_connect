@@ -33,6 +33,8 @@ import 'package:mconnect/features/comments/presentation/providers/comments_setti
 import 'package:mconnect/features/audio_effects/presentation/providers/sleep_timer_provider.dart';
 import 'package:mconnect/features/floating_lyrics/data/floating_lyrics_service.dart';
 import 'package:mconnect/features/floating_lyrics/presentation/providers/floating_lyrics_provider.dart';
+import 'package:mconnect/core/lyrics/lyrics_animation_catalog.dart';
+import 'package:mconnect/features/settings/presentation/widgets/lyrics_studio/lyrics_studio.dart';
 import 'package:mconnect/features/settings/presentation/widgets/scrobble_settings_section.dart';
 import 'package:mconnect/l10n/l10n.dart';
 import 'package:mconnect/l10n/platform_labels.dart';
@@ -702,6 +704,14 @@ class SettingsFloatingLyricsPage extends ConsumerWidget {
             max: 1,
             divisions: 20,
             onChanged: floatingLyricsNotifier.setShadowOpacity,
+          ),
+          const Divider(),
+          // Same pickers as the desktop LyricsStudio: the Android overlay reads
+          // lineAnimation / animationDurationMs / easing / reduceMotion from the
+          // payload, so expose them here instead of desktop-only settings.
+          const LyricsAnimationSection(
+            surface: LyricsSurface.floating,
+            showWindowAnimation: false,
           ),
         ],
       ),

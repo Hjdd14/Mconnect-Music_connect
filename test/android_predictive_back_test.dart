@@ -6,9 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 ///
 /// Two separate things have to hold, and only one of them is a manifest flag:
 ///
-/// 1. `MainActivity` opts in with `android:enableOnBackInvokedCallback="true"`
-///    (without it Android 13+ keeps the legacy `onBackPressed` dispatch and the
-///    predictive-back animation never appears);
+/// 1. `MainActivity` must NOT opt in to predictive back: with the opt-in the
+///    system back on a secondary page finished the Activity and dropped to the
+///    launcher instead of popping the go_router page (2026-12-17);
 /// 2. the player screen must **not** intercept the system back. The page already
 ///    has its own swipe-down-to-close gesture, and the old bug class in this app
 ///    is an interceptor that consumes back and traps the user on a route whose
@@ -19,25 +19,31 @@ import 'package:flutter_test/flutter_test.dart';
 /// test, and a grep-style guard is the only thing that fails when someone
 /// re-adds a `PopScope` six months from now.
 void main() {
-  test('MainActivity opts into predictive back', () {
+  test('MainActivity keeps the legacy back dispatch so go_router can pop', () {
     final manifest = File('android/app/src/main/AndroidManifest.xml')
         .readAsStringSync();
 
-    expect(
-      manifest,
-      contains('android:enableOnBackInvokedCallback="true"'),
-      reason: 'Android 13+ 只有在 activity 上声明该属性时才会走 predictive back',
-    );
-
-    // The attribute must be on MainActivity, not on <application> (where it is
-    // not a valid attribute and would be ignored at runtime).
+    // Regression (2026-12-17): opting MainActivity into predictive back
+    // (`enableOnBackInvokedCallback="true"`, added in R5) made the Android
+    // system back button on a secondary page finish the Activity and drop to
+    // the launcher instead of popping the page. Without the opt-in the button
+    // goes through FlutterActivity.onBackPressed -> Flutter popRoute ->
+    // go_router's nested navigator, which returns to the previous page.
     final activity = RegExp(
       r'<activity\s+android:name="\.MainActivity"[\s\S]*?>',
     ).firstMatch(manifest);
     expect(activity, isNotNull, reason: 'MainActivity 的 <activity> 块不见了');
+    // Must be explicitly FALSE, not merely absent: on Android 15+ apps
+    // targeting SDK 35+ opt into predictive back by default even without the
+    // attribute. Absent fixed Android 13/14 second-level pages but left
+    // third-level pages (playlist detail) finishing the Activity. An explicit
+    // false forces the legacy onBackPressed -> Flutter popRoute path on every
+    // Android version, which pops one nested navigator page per back press at
+    // any depth.
     expect(
       activity!.group(0),
-      contains('android:enableOnBackInvokedCallback="true"'),
+      contains('android:enableOnBackInvokedCallback="false"'),
+      reason: '必须显式关闭预测返回，否则 Android 15+ 仍会跳过 Flutter 弹栈',
     );
 
     final application = RegExp(r'<application\s[\s\S]*?>').firstMatch(manifest);

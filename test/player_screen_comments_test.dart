@@ -9,6 +9,7 @@ import 'package:mconnect/features/player/data/playback_keep_alive_service.dart';
 import 'package:mconnect/features/player/data/playback_notification_service.dart';
 import 'package:mconnect/features/player/presentation/providers/player_provider.dart';
 import 'package:mconnect/features/player/presentation/screens/player_screen.dart';
+import 'package:mconnect/lyrics/lyrics_display_settings.dart';
 import 'package:mconnect/models/artist.dart';
 import 'package:mconnect/models/music_comment.dart';
 import 'package:mconnect/models/platform_type.dart';
@@ -28,7 +29,7 @@ const _song = Song(
 
 /// 播放页需要一条"正在播放"的歌才会渲染 actions 区。
 class _SeededPlayer extends PlayerNotifier {
-  _SeededPlayer()
+  _SeededPlayer({bool isPlaying = false})
     : super(
         audioController: IdleAudioController(),
         audioControllerFactory: IdleAudioController.new,
@@ -40,6 +41,7 @@ class _SeededPlayer extends PlayerNotifier {
       currentSong: _song,
       playlist: const [_song],
       currentIndex: 0,
+      isPlaying: isPlaying,
     );
   }
 }
@@ -57,16 +59,19 @@ Future<void> _pumpPlayerScreen(
   WidgetTester tester, {
   required FakeMusicPlatform platform,
   bool commentsEnabled = true,
+  bool isPlaying = false,
+  List<Override> overrides = const [],
 }) async {
   PlatformRegistry.register(platform);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        playerProvider.overrideWith((ref) => _SeededPlayer()),
+        playerProvider.overrideWith((ref) => _SeededPlayer(isPlaying: isPlaying)),
         commentsSettingsStoreProvider.overrideWithValue(
           MemoryCommentsSettingsStore({'enabled': commentsEnabled}),
         ),
         myPlaylistsProvider.overrideWith((ref) => _QuietMyPlaylists()),
+        ...overrides,
       ],
       child: const MaterialApp(home: PlayerScreen()),
     ),
@@ -90,15 +95,112 @@ void main() {
     final playIcon = find.byIcon(Icons.play_arrow);
     expect(playIcon, findsOneWidget, reason: '播放键不能在这一轮里消失');
     final playButton = find
-        .ancestor(of: playIcon, matching: find.byType(IconButton))
+        .ancestor(of: playIcon, matching: find.byType(InkWell))
         .first;
-    final button = tester.widget<IconButton>(playButton);
-    expect(button.onPressed, isNotNull, reason: 'onPressed==null 就是禁用');
+    final button = tester.widget<InkWell>(playButton);
+    expect(button.onTap, isNotNull, reason: 'onTap==null 就是禁用');
     expect(
       tester.getSize(playButton).shortestSide,
-      greaterThanOrEqualTo(48),
-      reason: '圆形播放键的命中区不能因为换材质而缩小',
+      52,
+      reason: '圆形播放键的命中区固定 52dp',
     );
+  });
+
+  testWidgets('暂停图标与圆形按钮同心', (tester) async {
+    await _pumpPlayerScreen(
+      tester,
+      platform: FakeMusicPlatform(),
+      isPlaying: true,
+    );
+    final pauseIcon = find.byIcon(Icons.pause);
+    expect(pauseIcon, findsOneWidget);
+    final disc = find
+        .ancestor(of: pauseIcon, matching: find.byType(InkWell))
+        .first;
+    expect(tester.getSize(disc), const Size(52, 52));
+    final discCenter = tester.getCenter(disc);
+    final iconCenter = tester.getCenter(pauseIcon);
+    expect((discCenter - iconCenter).distance, lessThanOrEqualTo(0.5));
+  });
+
+  testWidgets('点击空白处打开歌词，再点空白处关闭', (tester) async {
+    await _pumpPlayerScreen(tester, platform: FakeMusicPlatform());
+    final title = find.text('正在播放的歌');
+    expect(title, findsOneWidget);
+
+    await tester.tap(title);
+    await tester.pump(const Duration(milliseconds: 350));
+    final panel = find.byKey(const ValueKey('player_lyrics_panel'));
+    expect(panel, findsOneWidget);
+    // Borderless: the old translucent Container is gone; the panel is a bare box.
+    expect(tester.widget(panel), isA<SizedBox>());
+
+    // A blank part of the body (outside the inner toggle box).
+    await tester.tapAt(const Offset(12, 110));
+    await tester.pump(const Duration(milliseconds: 350));
+    // AnimatedSwitcher removes the outgoing child on a following frame.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('player_lyrics_panel')), findsNothing);
+  });
+
+  testWidgets('打开/关闭歌词的整个过程下方控制区不移动', (tester) async {
+    tester.view.physicalSize = const Size(414, 736);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pumpPlayerScreen(tester, platform: FakeMusicPlatform());
+    final sliderTop = tester.getRect(find.byType(AppSlider)).top;
+
+    Future<void> expectSliderStable(String phase) async {
+      for (final ms in [80, 100, 180, 300]) {
+        await tester.pump(Duration(milliseconds: ms));
+        expect(
+          tester.getRect(find.byType(AppSlider)).top,
+          closeTo(sliderTop, 0.5),
+          reason: '$phase 进行中（累计再 +${ms}ms）控制区发生了位移',
+        );
+      }
+    }
+
+    // 打开歌词
+    await tester.tap(find.text('正在播放的歌'));
+    await tester.pump();
+    await expectSliderStable('打开歌词');
+
+    // 关闭歌词
+    await tester.tapAt(const Offset(12, 110));
+    await tester.pump();
+    await expectSliderStable('关闭歌词');
+  });
+
+  testWidgets('歌词页的“译”开关切换译文', (tester) async {
+    await _pumpPlayerScreen(
+      tester,
+      platform: FakeMusicPlatform(),
+      overrides: [
+        lyricsDisplayModeProvider.overrideWith(
+          (ref) => LyricsDisplayModeNotifier(),
+        ),
+      ],
+    );
+    await tester.tap(find.text('正在播放的歌'));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(PlayerScreen)),
+    );
+    final toggle = find.byKey(
+      const ValueKey('player_lyrics_translation_toggle'),
+    );
+    expect(container.read(lyricsDisplayModeProvider), LyricsDisplayMode.bilingual);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(container.read(lyricsDisplayModeProvider), LyricsDisplayMode.original);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(container.read(lyricsDisplayModeProvider), LyricsDisplayMode.bilingual);
   });
 
   testWidgets('播放页 icon 组里出现评论入口', (tester) async {

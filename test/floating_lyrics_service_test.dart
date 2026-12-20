@@ -197,17 +197,26 @@ void main() {
     expect(sweep, contains('view = translationText'));
     expect(sweep, contains('applySpanSweep'));
 
-    // Each view keeps its own quantized snapshot: sharing one pair would let the
-    // main line's "nothing changed" early-return swallow a translation rewrite,
-    // because the two strings change boundaries at different moments.
-    expect(sweep, contains('previousWhole = appliedSpanWhole'));
-    expect(sweep, contains('previousWhole = appliedTranslationSpanWhole'));
-    expect(sweep, contains('previousStep = appliedTranslationSpanStep'));
+    // The sweep must never early-return on a cached (whole, step) snapshot:
+    // when the buffer was reset from under it (setText / a regenerated
+    // Spannable) the cache claimed the spans were already there and the whole
+    // line stayed in its base colour. Both views are re-painted on every anchor
+    // and frame instead — one or two spans is not worth a cache that can lie.
+    final spanSweep = _kotlinFunctionBody(source, 'private inline fun applySpanSweep');
+    // The sweep always repaints both views from the current progress; it must
+    // never early-return on a cached (whole, step) snapshot. (That cache was
+    // blamed for "only base colour", but the real cause was the YRC parser
+    // doubling word timestamps; the no-cache form stays because it is simpler
+    // and impossible to go stale.)
+    expect(spanSweep.contains('if (whole =='), isFalse);
+    expect(spanSweep, contains('ForegroundColorSpan(highlightColor)'));
+    expect(sweep, contains('view = lyricText'));
+    expect(sweep, contains('view = translationText'));
     expect(source, contains('appliedTranslationSpanWhole = -1'));
     expect(source, contains('appliedTranslationSpanStep = -1'));
 
-    // A new translation clears its spans via setText, so its snapshot has to be
-    // dropped in the same branch or the first sweep after the change is skipped.
+    // A new translation clears its spans via setText, so the translations'
+    // snapshots are still dropped in the same branch.
     final applyTexts = _kotlinFunctionBody(source, 'private fun applyTexts');
     expect(applyTexts, contains('appliedTranslationSpanWhole = -1'));
 
@@ -224,14 +233,59 @@ void main() {
     ).readAsStringSync();
 
     // Regression guards for the machinery that made the current line render
-    // blank until a layout pass: a clipped overlay copy, a paint shader, and
-    // the controller owning the line's scroll offset.
+    // blank until a layout pass: never a second clipped/coloured view or a
+    // paint shader — the colour lives in spans on the same TextView.
     expect(source, isNot(contains('progressText')));
     expect(source, isNot(contains('clipBounds')));
     expect(source, isNot(contains('paint.shader = ')));
-    expect(source, isNot(contains('configureScrollingLine')));
-    expect(source, isNot(contains('scrollTo(')));
-    expect(source, contains('configureMarquee'));
+  });
+
+  test('Android overlay scrolls long lines with the played colour, not a marquee', () {
+    final source = File(
+      'android/app/src/main/kotlin/com/mconnect/mconnect/FloatingLyricsController.kt',
+    ).readAsStringSync();
+
+    // The old behaviour asked TextView for an infinite marquee while playing:
+    // the line looped forever and the listener could not follow the sung word.
+    expect(source.contains('TruncateAt.MARQUEE'), isFalse);
+    expect(source.contains('marqueeRepeatLimit'), isFalse);
+    expect(source.contains('applyMarqueeState'), isFalse);
+    expect(source, contains('configureSingleLine'));
+    expect(source, contains('ellipsize = null'));
+
+    // Offset is owned by the controller and driven by the same progress as the
+    // colour sweep: 0 at line start, progress * overflow in between, 1.0 at the
+    // end. Both the main line and its translation follow it.
+    final sweep = _kotlinFunctionBody(source, 'private fun applyProgressSpans');
+    expect(
+      sweep,
+      contains('applyProgressScroll(lyricScroller, lyricText, appliedProgress)'),
+    );
+    expect(
+      sweep,
+      contains(
+        'applyProgressScroll(translationScroller, translationText, appliedProgress)',
+      ),
+    );
+    final scroll = _kotlinFunctionBody(source, 'private fun applyProgressScroll');
+    expect(scroll, contains('target.paint.measureText(content)'));
+    expect(scroll, contains('.coerceAtLeast(0f)'));
+    expect(scroll, contains('progress.coerceIn(0.0, 1.0) * overflow'));
+    // The offset lives on a HorizontalScrollView, never on the TextView: the
+    // text keeps its plain drawing path (the previous scrollTo-on-TextView
+    // attempt made the current line vanish until the window was dragged).
+    expect(scroll, contains('scroll.scrollTo(offset, 0)'));
+    expect(scroll.contains('target.scrollTo('), isFalse);
+    expect(source, contains('HorizontalScrollView(activity)'));
+    expect(source, contains('isHorizontalScrollBarEnabled = false'));
+    expect(source, contains('target.minimumWidth = viewport'));
+
+    // A new line starts from the left edge; no frame loop or marquee can keep
+    // scrolling while paused because the only driver is the progress frame.
+    final applyTexts = _kotlinFunctionBody(source, 'private fun applyTexts');
+    expect(applyTexts, contains('lyricScroller?.scrollTo(0, 0)'));
+    expect(applyTexts, contains('translationScroller?.scrollTo(0, 0)'));
+    expect(source.contains('view.isSelected = active'), isFalse);
   });
 
   test('Android overlay always re-applies the font size to fresh views', () {

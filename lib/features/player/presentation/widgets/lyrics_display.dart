@@ -17,7 +17,12 @@ import 'word_by_word_lyrics.dart';
 class LyricsDisplay extends ConsumerStatefulWidget {
   final bool isVisible;
 
-  const LyricsDisplay({super.key, this.isVisible = true});
+  /// NetEase-style full-page look used by the mobile player: no box around the
+  /// lyrics, the current line sits in a rounded highlight with its own time on
+  /// the left and a playing indicator on the right.
+  final bool billboard;
+
+  const LyricsDisplay({super.key, this.isVisible = true, this.billboard = false});
 
   @override
   ConsumerState<LyricsDisplay> createState() => _LyricsDisplayState();
@@ -408,36 +413,94 @@ class _LyricsDisplayState extends ConsumerState<LyricsDisplay>
                       ? _playedCharactersFor(index, position)
                       : 0;
 
+                  final lineWidget = hasWordTiming
+                      ? WordByWordLine(
+                          line: displayed,
+                          currentPosition: position,
+                          playedCharacters: playedCharacters,
+                          progressListenable: isCurrent && isPlaying
+                              ? _playedCharacters
+                              : null,
+                          isCurrentLine: isCurrent,
+                          primaryKey: _lineAnchorKeys[index],
+                          typography: typography,
+                          onTap: () => _seekToLine(line),
+                        )
+                      : _PlainLyricsLine(
+                          line: displayed,
+                          isCurrentLine: isCurrent,
+                          playedCharacters: playedCharacters,
+                          progressListenable: isCurrent && isPlaying
+                              ? _playedCharacters
+                              : null,
+                          primaryKey: _lineAnchorKeys[index],
+                          typography: typography,
+                          onTap: () => _seekToLine(line),
+                        );
+
+                  if (!widget.billboard) {
+                    return Padding(
+                      key: _itemKeys[index],
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 12,
+                      ),
+                      child: lineWidget,
+                    );
+                  }
+
+                  final colors = Theme.of(context).colorScheme;
                   return Padding(
                     key: _itemKeys[index],
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
+                      horizontal: 8,
+                      vertical: 6,
                     ),
-                    child: hasWordTiming
-                        ? WordByWordLine(
-                            line: displayed,
-                            currentPosition: position,
-                            playedCharacters: playedCharacters,
-                            progressListenable: isCurrent && isPlaying
-                                ? _playedCharacters
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 44,
+                          child: isCurrent
+                              ? Text(
+                                  _formatLineTime(line.timestamp),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        Expanded(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOut,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: isCurrent
+                                ? BoxDecoration(
+                                    color: colors.surfaceContainerHighest
+                                        .withValues(alpha: 0.38),
+                                    borderRadius: BorderRadius.circular(16),
+                                  )
                                 : null,
-                            isCurrentLine: isCurrent,
-                            primaryKey: _lineAnchorKeys[index],
-                            typography: typography,
-                            onTap: () => _seekToLine(line),
-                          )
-                        : _PlainLyricsLine(
-                            line: displayed,
-                            isCurrentLine: isCurrent,
-                            playedCharacters: playedCharacters,
-                            progressListenable: isCurrent && isPlaying
-                                ? _playedCharacters
-                                : null,
-                            primaryKey: _lineAnchorKeys[index],
-                            typography: typography,
-                            onTap: () => _seekToLine(line),
+                            child: lineWidget,
                           ),
+                        ),
+                        SizedBox(
+                          width: 44,
+                          child: isCurrent && isPlaying
+                              ? Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 18,
+                                  color: colors.onSurfaceVariant,
+                                )
+                              : null,
+                        ),
+                      ],
+                    ),
                   );
                 },
               ),
@@ -455,6 +518,12 @@ class _LyricsDisplayState extends ConsumerState<LyricsDisplay>
         .read(playerProvider.notifier)
         .seek(target < Duration.zero ? Duration.zero : target);
   }
+}
+
+String _formatLineTime(Duration timestamp) {
+  final minutes = timestamp.inMinutes;
+  final seconds = timestamp.inSeconds % 60;
+  return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
 }
 
 class _LineMetric {

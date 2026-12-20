@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:just_audio/just_audio.dart' as just_audio;
+import 'package:mconnect/core/motion/app_page_transition.dart';
 import 'package:mconnect/core/router/app_router.dart';
 import 'package:mconnect/core/theme/app_background_provider.dart';
 import 'package:mconnect/features/home/presentation/screens/home_screen.dart';
@@ -358,7 +359,7 @@ void main() {
     final likesPage = tester
         .widgetList<Navigator>(find.byType(Navigator))
         .expand((navigator) => navigator.pages)
-        .whereType<CustomTransitionPage<void>>()
+        .whereType<AppMotionPage<void>>()
         .singleWhere((page) => page.name == '/likes');
 
     expect(likesPage.transitionDuration, const Duration(milliseconds: 280));

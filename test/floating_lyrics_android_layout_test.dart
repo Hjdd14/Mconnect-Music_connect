@@ -43,10 +43,11 @@ void main() {
 
     expect(
       lyricsColumnChildren(source),
-      ['lyricText', 'translationText', 'nextText'],
+      ['lyricScroll', 'translationScroll', 'nextText'],
       reason:
-          'the translation must sit directly under the line being sung; the '
-          'next line goes last',
+          'the line being sung and its translation are wrapped in '
+          'HorizontalScrollViews (lyricScroll, translationScroll) and still sit '
+          'above the next line',
     );
   });
 

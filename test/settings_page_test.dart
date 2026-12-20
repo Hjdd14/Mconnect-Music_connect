@@ -7,7 +7,9 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:mconnect/core/diagnostics/diagnostics_service.dart';
 import 'package:mconnect/core/source_matching/source_match_settings.dart';
 import 'package:mconnect/core/theme/app_background.dart';
+import 'package:mconnect/core/lyrics/lyrics_animation_catalog.dart';
 import 'package:mconnect/core/theme/app_background_provider.dart';
+import 'package:mconnect/features/floating_lyrics/presentation/providers/floating_lyrics_provider.dart';
 import 'package:mconnect/features/settings/presentation/pages/settings_page.dart';
 import 'package:mconnect/features/scrobble/data/scrobble_config.dart';
 import 'package:mconnect/features/scrobble/presentation/providers/scrobble_provider.dart';
@@ -157,7 +159,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
 
-    expect(find.text('v1.7.0'), findsOneWidget);
+    expect(find.text('v1.7.1'), findsOneWidget);
   });
 
   testWidgets('settings home exposes section entry points', (tester) async {
@@ -259,6 +261,46 @@ void main() {
       expect(find.text(label), findsOneWidget);
     }
     expect(find.byKey(const Key('floating-lyrics-lock-tile')), findsOneWidget);
+  });
+
+  testWidgets('floating lyrics animation pickers are on the Android page', (
+    tester,
+  ) async {
+    // A tall surface lays out the whole ListView, so the pickers below the
+    // colour/size controls are built without scrolling.
+    tester.view.physicalSize = const Size(800, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final container = ProviderContainer(
+      overrides: [
+        floatingLyricsProvider.overrideWith(
+          (ref) => _QuietFloatingLyricsNotifier(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: SettingsFloatingLyricsPage()),
+      ),
+    );
+    await tester.pump();
+
+    final picker = find.byKey(const Key('lyrics-line-animation-fadeThrough'));
+    expect(picker, findsOneWidget);
+    expect(find.byKey(const Key('lyrics-window-animation-fade')), findsNothing);
+    expect(find.byKey(const Key('lyrics-studio-reduce-motion')), findsOneWidget);
+    expect(find.byKey(const Key('lyrics-studio-smart-duration-floating')), findsOneWidget);
+
+    await tester.tap(picker);
+    await tester.pump();
+    expect(
+      container.read(floatingLyricsProvider).lineAnimation,
+      LyricsLineTransition.fadeThrough,
+    );
   });
 
   testWidgets('floating lyrics color rows open a full color picker', (
@@ -691,5 +733,16 @@ Future<void> _dragUntilTextVisible(WidgetTester tester, String label) async {
     for (var frame = 0; frame < 30; frame++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
+  }
+}
+
+
+/// A notifier that only updates its own state: tapping a picker must not start
+/// the native overlay sync (that unawaited work keeps the test's teardown alive
+/// for minutes — see the skipped row-tap test above).
+class _QuietFloatingLyricsNotifier extends FloatingLyricsNotifier {
+  @override
+  Future<void> setLineAnimation(LyricsLineTransition value) async {
+    state = state.copyWith(lineAnimation: value);
   }
 }

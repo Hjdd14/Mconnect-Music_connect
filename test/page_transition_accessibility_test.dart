@@ -6,58 +6,93 @@ import 'package:mconnect/core/design/design_style.dart';
 import 'package:mconnect/core/design/motion_scheme.dart';
 import 'package:mconnect/core/motion/app_page_transition.dart';
 
-/// Guards the two ways "there is no page animation" came back after the
-/// redesign:
+/// Guards the regression that made every page change a hard cut:
 ///
-/// * the router read the OS flag directly, so a device with the animator scale
-///   at zero got a hard cut no matter what the user chose in settings;
-/// * the route's own AnimationController jumps to the end under that flag, so
-///   the transition now owns a controller with AnimationBehavior.preserve.
-///
-/// The router is asserted at the source level: booting it constructs the player
-/// (and Hive), which would make this a flaky integration test.
+/// * the route controller is created by the framework with
+///   AnimationBehavior.normal, which jumps to the end when the platform reports
+///   "animations off". AppMotionPage overrides createAnimationController with
+///   AnimationBehavior.preserve.
+/// * popping must animate too — only the incoming page used to be animated.
+String _source(String path) => File(path).readAsStringSync();
+
 void main() {
-  final routerSource = File('lib/core/router/app_router.dart').readAsStringSync();
-
-  test('the router honours the user preference, not the raw OS flag', () {
-    expect(routerSource, contains('prefersReducedMotion(context)'));
-    expect(
-      routerSource.contains('MediaQuery.disableAnimationsOf(context)'),
-      isFalse,
-      reason: '路由不应直接读系统开关（会让"完整动画"失效）',
-    );
+  test('router uses AppMotionPage and never reads the raw OS flag', () {
+    final router = _source('lib/core/router/app_router.dart');
+    expect(router.contains('CustomTransitionPage'), isFalse);
+    expect(router, contains('AppMotionPage'));
+    expect(router.contains('MediaQuery.disableAnimationsOf(context)'), isFalse);
+    expect(router, contains('prefersReducedMotion(context)'));
   });
 
-  test('the transition preserves its animation behaviour', () {
-    // The literal is what makes the OS flag unable to collapse the transition.
-    final source =
-        File('lib/core/motion/app_page_transition.dart').readAsStringSync();
-    expect(source, contains('AnimationBehavior.preserve'));
-    // Ship builds must not carry the diagnostic switch that multiplied every
-    // transition by ten.
-    expect(source.contains('MCONNECT_SLOW_TRANSITIONS'), isFalse);
+  test('the route controller preserves its animation behaviour', () {
+    final motion = _source('lib/core/motion/app_page_transition.dart');
+    expect(motion, contains('AnimationBehavior.preserve'));
+    expect(motion.contains('MCONNECT_SLOW_TRANSITIONS'), isFalse);
   });
 
-  testWidgets('the transition moves in the first frames', (tester) async {
+  testWidgets('push and pop both animate with OS animations disabled', (
+    tester,
+  ) async {
+    late BuildContext hostContext;
     await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: buildAppPageTransition(
-          animation: const AlwaysStoppedAnimation<double>(1),
-          secondaryAnimation: const AlwaysStoppedAnimation<double>(0),
-          reduceMotion: false,
-          scheme: MotionScheme.forStyle(DesignStyle.glass),
-          child: const SizedBox(width: 10, height: 10),
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) {
+            hostContext = context;
+            return const Scaffold(body: Text('home'));
+          },
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 40));
-    expect(
-      tester
-          .widget<FractionalTranslation>(find.byType(FractionalTranslation))
-          .translation
-          .dx,
-      greaterThan(0),
-    );
+    await tester.pump();
+
+    final route = AppMotionPage<void>(
+      key: const ValueKey('pushed'),
+      transitionDuration: const Duration(milliseconds: 300),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      transitionsBuilder: (context, animation, secondary, child) =>
+          buildAppPageTransition(
+            animation: animation,
+            secondaryAnimation: secondary,
+            reduceMotion: false,
+            scheme: MotionScheme.forStyle(DesignStyle.flat),
+            child: child,
+          ),
+      child: const ColoredBox(
+        key: ValueKey('pushed-page'),
+        color: Color(0xFF000000),
+        child: SizedBox.expand(),
+      ),
+    ).createRoute(hostContext);
+    Navigator.of(hostContext).push(route);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    double slideDx() => tester
+        .widget<SlideTransition>(
+          find.ancestor(
+            of: find.byKey(const ValueKey('pushed-page')),
+            matching: find.byType(SlideTransition),
+          ),
+        )
+        .position
+        .value
+        .dx;
+    expect(slideDx(), greaterThan(0), reason: '推入 80ms 后应仍有偏移');
+
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(slideDx(), closeTo(0, 1e-6));
+
+    Navigator.of(hostContext).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(slideDx(), greaterThan(0), reason: '返回 80ms 后也应仍在滑出');
+
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('pushed-page')), findsNothing);
   });
 }

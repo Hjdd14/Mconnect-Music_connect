@@ -18,7 +18,6 @@ import android.provider.Settings
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.Gravity
@@ -27,6 +26,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -70,6 +70,13 @@ class FloatingLyricsController(
     private var lyricText: TextView? = null
     private var nextText: TextView? = null
     private var translationText: TextView? = null
+
+    // Each of the two sweeping lines lives inside its own HorizontalScrollView.
+    // HorizontalScrollView is the platform's battle-tested horizontal scroller;
+    // keeping the scroll offset on it (instead of on the TextView) leaves the
+    // TextView's own text drawing/animations untouched.
+    private var lyricScroller: HorizontalScrollView? = null
+    private var translationScroller: HorizontalScrollView? = null
 
     /** 换行入场动画（19 个 transition id 见 FloatingLyricsLineAnimator）。 */
     private val lineAnimator = FloatingLyricsLineAnimator()
@@ -320,23 +327,45 @@ class FloatingLyricsController(
             typeface = Typeface.DEFAULT_BOLD
             includeFontPadding = false
             minHeight = dp(34)
-            configureMarquee()
+            configureSingleLine()
             textSize = fontSize
         }
         nextText = TextView(activity).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
             minHeight = dp(26)
-            configureMarquee()
+            configureSingleLine()
             textSize = fontSize * NEXT_LINE_FONT_SCALE
         }
         translationText = TextView(activity).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
             minHeight = dp(20)
-            configureMarquee()
+            configureSingleLine()
             textSize = (fontSize * TRANSLATION_FONT_SCALE).coerceAtLeast(11f)
         }
+        // Wrap the sweeping lines in HorizontalScrollViews. The child TextView's
+        // minimumWidth is kept at the viewport width, so it measures to
+        // max(textWidth, viewport): a long line becomes scrollable content and a
+        // short line still fills the window and stays centred by Gravity.CENTER.
+        fun wrapScrollable(view: TextView): HorizontalScrollView =
+            HorizontalScrollView(activity).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+
+        val lyricScroll = wrapScrollable(lyricText!!)
+        lyricScroller = lyricScroll
+        val translationScroll = wrapScrollable(translationText!!)
+        translationScroller = translationScroll
+
         // Row order matters and is asserted by a source test: the line being
         // sung, then *its own* translation, then the upcoming line.
         //
@@ -344,14 +373,14 @@ class FloatingLyricsController(
         // floating_lyrics_provider.dart), so adding `nextText` before it put the
         // next line between a line and its translation, which read as noise.
         lyricsColumn.addView(
-            lyricText,
+            lyricScroll,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
         lyricsColumn.addView(
-            translationText,
+            translationScroll,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -799,12 +828,13 @@ class FloatingLyricsController(
         // stayed at the TextView default of 14sp. applyTextSize() keeps its own
         // applied-snapshot guard, so this is idempotent.
         applyTextSize()
-        if (baseChanged) {
-            appliedBaseColor = color
-            lyricText?.setTextColor(color)
-            nextText?.setTextColor(withAlpha(color, NEXT_LINE_ALPHA))
-            translationText?.setTextColor(withAlpha(color, TRANSLATION_ALPHA))
-        }
+        // Always re-write the text colours (three cheap property sets per
+        // payload): a rebuilt view or a text reset must never be left on the
+        // TextView default colour. Spans still sit on top of this base.
+        appliedBaseColor = color
+        lyricText?.setTextColor(color)
+        nextText?.setTextColor(withAlpha(color, NEXT_LINE_ALPHA))
+        translationText?.setTextColor(withAlpha(color, TRANSLATION_ALPHA))
         if (dotChanged) {
             appliedDotColor = highlight
             updateDotSelection()
@@ -866,14 +896,13 @@ class FloatingLyricsController(
             appliedTranslationSpanStep = -1
             lyricText?.apply {
                 setTextIfChanged(text)
-                isSelected = text.isNotBlank()
             }
+            lyricScroller?.scrollTo(0, 0)
         }
         if (appliedNextText != next) {
             appliedNextText = next
             nextText?.apply {
                 setTextIfChanged(next)
-                isSelected = next.isNotBlank()
                 visibility = if (next.isBlank()) View.GONE else View.VISIBLE
             }
         }
@@ -885,9 +914,11 @@ class FloatingLyricsController(
             appliedTranslationSpanStep = -1
             translationText?.apply {
                 setTextIfChanged(translation)
-                isSelected = translation.isNotBlank()
                 visibility = if (translation.isBlank()) View.GONE else View.VISIBLE
             }
+            translationScroller?.visibility =
+                if (translation.isBlank()) View.GONE else View.VISIBLE
+            translationScroller?.scrollTo(0, 0)
         }
         // 只有"真的换了行"才播动画：首次显示（上一行为空）、同行的进度/样式
         // 更新、以及 seek 跳行都不该播。
@@ -1035,8 +1066,6 @@ class FloatingLyricsController(
 
         applySpanSweep(
             view = lyricText,
-            previousWhole = appliedSpanWhole,
-            previousStep = appliedSpanStep,
         ) { whole, step, total ->
             appliedSpanWhole = whole
             appliedSpanStep = step
@@ -1045,53 +1074,88 @@ class FloatingLyricsController(
 
         applySpanSweep(
             view = translationText,
-            previousWhole = appliedTranslationSpanWhole,
-            previousStep = appliedTranslationSpanStep,
         ) { whole, step, _ ->
             appliedTranslationSpanWhole = whole
             appliedTranslationSpanStep = step
+        }
+
+        // Long lines scroll with the played colour: 0 at line start (left edge
+        // visible), progress*overflow in the middle, exactly the end at 1.0.
+        // Short lines have zero overflow and stay at the origin.
+        applyProgressScroll(lyricScroller, lyricText, appliedProgress)
+        applyProgressScroll(translationScroller, translationText, appliedProgress)
+    }
+
+    /**
+     * Makes the currently sung character visible on a line wider than the view.
+     *
+     * scrollX = progress * (contentWidth - availableWidth) on the line's
+     * HorizontalScrollView. The boundary on screen is then at
+     * progress * availableWidth: it sweeps from the left edge to the right edge
+     * exactly once per line, in lock-step with the colour sweep. No timer, no
+     * marquee: when the colour stops (pause, vocal gap) the text stops too, and
+     * seeking moves both together.
+     *
+     * The offset is applied to the scroller, never to the TextView itself, so
+     * the TextView keeps its normal drawing path (alpha animation, spans,
+     * marquee-free single-line layout).
+     */
+    private fun applyProgressScroll(
+        scroller: HorizontalScrollView?,
+        view: TextView?,
+        progress: Double,
+    ) {
+        val scroll = scroller ?: return
+        val target = view ?: return
+        if (scroll.visibility != View.VISIBLE || target.visibility != View.VISIBLE) return
+        val content = target.text?.toString() ?: return
+        val viewport = scroll.width
+        if (viewport <= 0) return
+        // Child width = max(text width, viewport). Keeping minimumWidth at the
+        // viewport makes a short line fill the row (centred by Gravity.CENTER)
+        // while a long line measures to its own text width and can scroll.
+        if (target.minimumWidth != viewport) {
+            target.minimumWidth = viewport
+        }
+        val available = (viewport - target.totalPaddingLeft - target.totalPaddingRight)
+            .coerceAtLeast(1)
+        val contentWidth = target.paint.measureText(content)
+        val overflow = (contentWidth - available).coerceAtLeast(0f)
+        val offset = (progress.coerceIn(0.0, 1.0) * overflow).roundToInt()
+        if (scroll.scrollX != offset) {
+            scroll.scrollTo(offset, 0)
         }
     }
 
     /**
      * One view's slice of [applyProgressSpans].
      *
-     * Extracted rather than copied so the main line and its translation cannot
-     * drift apart: the 末字保满 rule, the blend and the span bookkeeping exist
-     * once. [onApplied] runs only when this view's (whole, step) actually
-     * changed, and it is where the caller stores its own snapshot.
+     * Main line and translation share the same routine (末字保满 rule, blend and
+     * span application exist once). It always repaints: 1-2 spans is cheaper
+     * than a snapshot cache that could claim "already coloured" after the
+     * buffer was reset.
      */
     private inline fun applySpanSweep(
         view: TextView?,
-        previousWhole: Int,
-        previousStep: Int,
         onApplied: (whole: Int, step: Int, total: Int) -> Unit,
     ) {
-        // Bound through a local so the receiver is provably non-null for the
-        // invalidate() call at the end of this function.
         val target = view ?: return
         val spannable = target.text as? Spannable ?: return
         val total = spannable.length
         if (total <= 0) return
 
         val scaled = appliedProgress * total
-        // 末字保满：progress 只有到 1.0 才会让 whole == total，而最后一个锚点
-        // 通常落在换行前 200ms 左右，靠外推追 1.0 时容易被换行打断，于是最后
-        // 一个字永远染不满。>= 0.999 直接判成整句唱完（与 Dart 侧
-        // kSweepCompleteLeadMs 同义）。
         val whole = if (appliedProgress >= 0.999) {
             total
         } else {
             scaled.toInt().coerceIn(0, total)
         }
         val fraction = (scaled - whole).coerceIn(0.0, 1.0)
-        // Quantize the blend so we do not rewrite spans at frame rate.
         val step = if (whole >= total) {
             BLEND_STEPS
         } else {
             (fraction * BLEND_STEPS).toInt().coerceIn(0, BLEND_STEPS)
         }
-        if (whole == previousWhole && step == previousStep) return
         onApplied(whole, step, total)
 
         for (span in spannable.getSpans(0, total, ForegroundColorSpan::class.java)) {
@@ -1106,9 +1170,6 @@ class FloatingLyricsController(
             )
         }
         if (whole < total && step > 0) {
-            // 未染的部分仍是这个 TextView 自己的底色（译文是
-            // withAlpha(textColor, TRANSLATION_ALPHA)），这里只覆盖"跨在边界上
-            // 的那一个字"：与主行同一个混合函数、同一档步数。
             val blend = blendColor(
                 textColor,
                 highlightColor,
@@ -1161,27 +1222,10 @@ class FloatingLyricsController(
             if (playing) R.drawable.fl_ic_pause else R.drawable.fl_ic_play,
         )
         applyControlsVisibility()
-        // Pausing must freeze the sweep immediately, and stop the marquees: an
-        // infinite marquee keeps the main thread producing frames forever even
-        // when nothing is playing.
+        // Pausing freezes the sweep immediately; the frame loop is the only
+        // animation driver. There is no marquee: long lines scroll only as the
+        // played colour advances (see applyProgressScroll).
         updateFrameLoop()
-        applyMarqueeState()
-    }
-
-    /**
-     * Starts the marquee only while the window is visible **and** playing.
-     *
-     * `marqueeRepeatLimit = -1` plus `isSelected = true` is a permanently
-     * self-rescheduling scroll animation living in the overlay window: it keeps
-     * the platform main thread (which is also the Dart isolate) busy with frames
-     * forever, whether or not anything is playing. Selecting the view starts it,
-     * deselecting stops it.
-     */
-    private fun applyMarqueeState() {
-        val active = !hiddenByUser && isPlaying && overlayView?.isShown == true
-        for (view in listOfNotNull(lyricText, nextText, translationText)) {
-            if (view.isSelected != active) view.isSelected = active
-        }
     }
 
     private fun applyLockUi(locked: Boolean) {
@@ -1314,8 +1358,10 @@ class FloatingLyricsController(
         }
         overlayView = null
         layoutParams = null
+        lyricScroller = null
         lyricText = null
         nextText = null
+        translationScroller = null
         translationText = null
         controlRow = null
         settingsRow = null
@@ -1339,17 +1385,23 @@ class FloatingLyricsController(
         lastReportedPosition = Int.MIN_VALUE
     }
 
-    private fun TextView.configureMarquee() {
+    /**
+     * A fixed-height, single-line, horizontally scrollable TextView — no
+     * ellipsis and NO marquee.
+     *
+     * The overlay used to request an infinite marquee while playing. That is a
+     * permanently running scrolling animation: a long line looped forever and
+     * the listener could not tell which syllable was being sung. The horizontal
+     * offset is now driven by the played progress (`applyProgressScroll`), so
+     * the text advances with the colour sweep and stops when playback stops.
+     */
+    private fun TextView.configureSingleLine() {
         maxLines = 1
         setSingleLine(true)
         setHorizontallyScrolling(true)
-        ellipsize = TextUtils.TruncateAt.MARQUEE
-        marqueeRepeatLimit = -1
-        isFocusable = true
-        isFocusableInTouchMode = true
-        // Selection is deliberately NOT set here: `applyMarqueeState()` starts
-        // and stops the scroll from the playing/visible state, so a paused or
-        // hidden overlay does not animate anything.
+        ellipsize = null
+        isFocusable = false
+        isFocusableInTouchMode = false
         isSelected = false
     }
 

@@ -76,7 +76,10 @@ GoRouter createAppRouter({
     routes: [
       GoRoute(
         path: '/player',
-        pageBuilder: (context, state) => CustomTransitionPage(
+        pageBuilder: (context, state) => AppMotionPage<void>(
+          key: state.pageKey,
+          name: state.name ?? state.path,
+          restorationId: state.pageKey.value,
           child: desktop
               ? const PlayerDesktopPage()
               : const PlayerGlassRouteSurface(child: PlayerScreen()),
@@ -91,6 +94,7 @@ GoRouter createAppRouter({
             );
           },
           transitionDuration: const Duration(milliseconds: 350),
+          reverseTransitionDuration: const Duration(milliseconds: 280),
         ),
       ),
       // 播放队列页（W1-D）。
@@ -117,7 +121,7 @@ GoRouter createAppRouter({
       GoRoute(
         path: '/queue',
         parentNavigatorKey: rootNavigatorKey,
-        pageBuilder: (context, state) => CustomTransitionPage<void>(
+        pageBuilder: (context, state) => AppMotionPage<void>(
           key: state.pageKey,
           name: state.name ?? state.path,
           restorationId: state.pageKey.value,
@@ -485,7 +489,7 @@ class _DesktopRouteBacking extends StatelessWidget {
   }
 }
 
-CustomTransitionPage<void> _appPage(
+AppMotionPage<void> _appPage(
   GoRouterState state,
   Widget child, {
   /// Whether this page is the shell (sidebar/capsules/nested navigator).
@@ -512,7 +516,7 @@ CustomTransitionPage<void> _appPage(
     // 200 ms (the reported page overlap). Mobile fixed the same defect by
     // making the incoming page opaque; here the equivalent backing is painted
     // inside every leaf route, and the slide keeps it opaque from frame zero.
-    return CustomTransitionPage<void>(
+    return AppMotionPage<void>(
       key: stableKey ? const ValueKey<String>('app-shell') : state.pageKey,
       name: state.name ?? state.path,
       arguments: <String, String>{
@@ -549,7 +553,7 @@ CustomTransitionPage<void> _appPage(
     );
   }
 
-  return CustomTransitionPage<void>(
+  return AppMotionPage<void>(
     key: state.pageKey,
     name: state.name ?? state.path,
     arguments: <String, String>{
@@ -620,7 +624,7 @@ CustomTransitionPage<void> _appPage(
 /// It gets no frosted sheet and no content inset. The sheet belongs to the routed
 /// pages (which the nested navigator holds) and the inset belongs inside them —
 /// both for the reason spelled out on [_appPage].
-CustomTransitionPage<void> _appShellPage(GoRouterState state, Widget child) =>
+AppMotionPage<void> _appShellPage(GoRouterState state, Widget child) =>
     _appPage(
       state,
       child,
@@ -633,7 +637,7 @@ CustomTransitionPage<void> _appShellPage(GoRouterState state, Widget child) =>
 ///
 /// Frosted unless it is the home tab host, and always carrying its own bottom
 /// clearance.
-CustomTransitionPage<void> _appLeafPage(GoRouterState state, Widget child) =>
+AppMotionPage<void> _appLeafPage(GoRouterState state, Widget child) =>
     _appPage(state, child, frost: state.uri.path != '/', insetContent: true);
 
 /// Hands the shell's live tab index to the home screen.
@@ -649,10 +653,19 @@ class TabHostScope extends InheritedWidget {
   final int index;
   final ValueChanged<int> onTabSelected;
 
+  /// Called when the PageView settles on a different tab because the user
+  /// swiped horizontally. The capsule in the shell draws its own selected
+  /// state, so a swipe that only updated the local PageView index left the
+  /// bottom bar highlighting the previous tab. The shell handles this path
+  /// itself (setState + location update) instead of relying on the throttled
+  /// capsule-tap path.
+  final ValueChanged<int>? onTabChanged;
+
   const TabHostScope({
     super.key,
     required this.index,
     required this.onTabSelected,
+    this.onTabChanged,
     required super.child,
   });
 
@@ -661,7 +674,9 @@ class TabHostScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(TabHostScope oldWidget) =>
-      oldWidget.index != index || oldWidget.onTabSelected != onTabSelected;
+      oldWidget.index != index ||
+      oldWidget.onTabSelected != onTabSelected ||
+      oldWidget.onTabChanged != onTabChanged;
 }
 
 class AppRouteShell extends ConsumerStatefulWidget {
@@ -717,6 +732,14 @@ class _AppRouteShellState extends ConsumerState<AppRouteShell> {
     context.go(index == 0 ? '/' : '/?tab=$index');
   }
 
+  /// A horizontal swipe settled on [index]: mirror it into the shell so the
+  /// capsule's selected pill follows the page, then keep the route in sync.
+  void _onSwipeTabChanged(int index) {
+    if (index == _tabIndex) return;
+    setState(() => _tabIndex = index);
+    context.go(index == 0 ? '/' : '/?tab=$index');
+  }
+
   @override
   Widget build(BuildContext context) {
     // The mini player is rendered HERE, once, for every route in this shell — and
@@ -755,6 +778,7 @@ class _AppRouteShellState extends ConsumerState<AppRouteShell> {
           child: TabHostScope(
             index: _tabIndex,
             onTabSelected: _onTabSelected,
+            onTabChanged: _onSwipeTabChanged,
             child: widget.child,
           ),
         ),

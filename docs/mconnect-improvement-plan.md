@@ -3883,3 +3883,82 @@ final gTk = pSkey != null ? _hash5381(pSkey) : 5381;   // ← int（:614 定义 
 - 第二个教训：**逐帧重建字形轮廓**是 CJK 场景的隐形税。按行缓存 GraphicsPath / TextLayout 后，
   每帧从"十几次路径填充 + 一次整形"降到"1~3 次填充"。
 - 第三个教训：诊断日志本身可以是性能问题（每行一次 fopen/fclose）。限流 120 行/秒。
+
+
+---
+
+## 2026-12-16 阶段 AA：1.7.1 Android 五项修复
+
+### AA.1 二级页面返回闪现
+
+- 根因：`AppMotionPage` 之前只给「进入」装了本地 preserve 控制器；路由自带的 `AnimationController` 是
+  `AnimationBehavior.normal`，系统关闭动画时 push/pop 都直接跳到终点。现在 `AppMotionPage` 的 Route
+  覆写 `createAnimationController()` 统一用 `AnimationBehavior.preserve`，进入与退出共用同一条路由动画；
+  `buildAppPageTransition` 改回由路由 animation 驱动。
+- 测试：`page_transition_accessibility_test` 在 `disableAnimations: true` 下真实 push/pop，断言中途偏移>0；
+  已做红→绿验证（改回 normal 即失败）。
+
+### AA.2 暂停键不在圆心
+
+- 52dp 圆里的 `IconButton` 有自带 padding/约束与字形留白，图标不与圆同心。改为
+  `Material(CircleBorder) → InkWell → SizedBox.square(52) → Center(Icon(36))`；测试断言圆心与图标中心差 ≤0.5dp。
+
+### AA.3 悬浮歌词染色丢失
+
+- 原生 `applySpanSweep` 的 `(whole, step)` 快照缓存会在 buffer 被重置时误判"已染过"，导致整句保持底色；
+  现在**每次都重涂 span**（1–2 个 span 的开销可忽略），并每次 applyData 无条件重写文字底色。
+  `applySpanSweep` 去掉不再使用的 previous 参数。
+- Dart 侧补 `line-timed lyrics still carry a non-zero highlight fraction`：行级歌词 2s/4s → 0.5，
+  载荷同时带 `highlightColor = 0xFFFFD44A`。
+
+### AA.4 Android 悬浮歌词动画选项
+
+- 从 `LyricsStudio` 抽出 `LyricsAnimationSection`（减少动态效果、行动画、自适应时长+时长、缓动；窗口动画仅桌面），
+  桌面歌词工作室与 Android `SettingsFloatingLyricsPage` 共用；沿用原中文文案，不新增 ARB。
+- 测试：设置页高视口渲染选择器、点击写入 `floatingLyricsProvider.lineAnimation`（用安静 Notifier 避免原生同步拖住收尾）。
+
+### AA.5 全屏播放页歌词（网易云样式）
+
+- body 外层 `GestureDetector` 点空白开/关歌词；歌词模式隐藏歌名/音质块，歌词占满剩余高度并去掉 Container 外框。
+- `LyricsDisplay(billboard: true)`：当前行圆角胶囊高亮、左侧句首时间、右侧播放指示，译文同栏逐字染色；
+  左下「译」开关切换双语/原文（沿用 `lyricsDisplayModeProvider`）。
+- 注意：歌词模式高度预留 `_lyricsModeReserve = 330`，否则 736dp 屏会把传输行挤出；短屏不滚动（既有测试护栏）。
+
+
+
+---
+
+## 2026-12-16 阶段 AB：1.7.1 同版本补丁
+
+### AB.1 关闭歌词瞬移
+
+- 根因：`if (!_showLyrics)` 把歌名/歌手/音质块在 Column 中整段增删，同时 `AnimatedSwitcher` 在 300ms 内同时持有歌词(228dp)与封面(220dp)，再叠加居中 Column 重新居中，控制区高度在切换两头各变一次。
+- 方案：中部固定高度槽位 `middleHeight = (maxHeight - 330).clamp(artwork+8, maxHeight)`；歌名/歌手/来源角标/音质块移入封面分支一起切换；所有上下间距常量固定。封面方块尺寸按槽位收缩（`middleHeight - 144`，下限 64），来源角标场景不再 overflow 9px。
+- 测试：`打开/关闭歌词的整个过程下方控制区不移动` 测量 Slider top 在切换前、+80/+100/+180/+300ms 均不变。
+
+### AB.2 悬浮歌词仍不染色
+
+- 真机（MuMu）日志定位（用户协助）：Dart 侧 `LYRIC_SYNC` 与原生 `DIAG applyData` 都显示 `hp=0.000` 恒定、`rate=0.00000`（只有无逐字分片的 credit 行是 hp=1.0），说明不是 span 渲染而是**进度载荷为 0**。
+- 根因：网易云 YRC 的 `(chunkStart,dur,flags)` 是**绝对歌曲时间**（真实接口：`[8810,1730](8810,300,0)起(9110,280,0)来…`），`_parseYrc` 误当相对行首又加了一次 `lineStartMs`，所有字起点翻倍、永远晚于当前播放位置 → `playedFraction` 返回 0，主歌词与译文都停在底色。应用内逐字歌词同样受影响。
+- 方案：YRC 解析直接用绝对毫秒 `Duration(milliseconds: chunkStartMs)`；删除"TextView 原地 span 会丢"的误判改动，原生恢复简洁的原地重涂版本，并移除全部临时诊断日志。
+- 测试：`test/lyrics_yrc_test.dart` 样本改为真实绝对分片并新增 `playedFraction` 回归断言；`docs/netease-lyric-shapes.md` 同步更正。
+
+### AB.3 全屏玻璃高光 vs 手机 R 角
+
+- `MainActivity` 新增 `com.mconnect.mconnect/display` 的 `getRoundedCornerRadius`（API 31+ `WindowInsets.getRoundedCorner` 四角取最大 / density）；Dart `displayCornerRadiusProvider` 缓存一次。
+- 有圆角：`GlassContainer(shape: LiquidRoundedSuperellipse(borderRadius: r))`；无圆角（null）：不挂载该玻璃层（package 的 rim 无法单独关闭，故整体去除高光层）。Flat 风格原本就没有该层。
+- 测试：`player_glass_corner_radius_test` 断言 shape 半径 36、未知半径时无 `player-glass-liquid-layer`。
+
+
+
+### AB.4 悬浮歌词长句滚动（2026-12-17）
+
+- 问题：长句一直不停跑马灯，听众看不出唱到哪。根因是 `configureMarquee()` 设置了 `ellipsize = MARQUEE` + `marqueeRepeatLimit = -1`，`applyMarqueeState()` 在播放时 `isSelected = true` 启动 TextView 无限滚动动画，与染色进度完全无关。
+- 方案：`configureSingleLine()` 单行横向可滚但不省略、不跑马灯、不可聚焦；`applyProgressScroll(view, progress)` 用 `paint.measureText` 与 `scrollTo` 让 `scrollX = progress * (contentWidth - available)` —— 已唱边界在屏幕上位于 `progress * available`，从行首扫到行尾，正好与染色同步；主行与译文同一函数，短句 overflow=0。换行时 `scrollTo(0,0)`；只有进度帧驱动，暂停即停。
+- 测试：`floating_lyrics_service_test` 新增源码护栏（无 MARQUEE/无 marqueeRepeatLimit/无 applyMarqueeState；applyProgressSpans 对两行都调用 applyProgressScroll；公式与 scrollTo 存在）。
+
+
+### AB.6 任意层级系统返回 + 滑动切页底部栏不同步（2026-12-17）
+
+- **系统返回**：只移除 `enableOnBackInvokedCallback` 只能修 Android 13/14；Android 15+ 对 targetSdk 35+ 默认开启预测返回，三级页（/platform-playlists → /playlist/:platform/:id）按返回仍直接 finish Activity 回桌面。改为在 MainActivity 显式声明 `android:enableOnBackInvokedCallback="false"`，强制所有 Android 版本走 legacy `onBackPressed → Flutter popRoute → go_router.popRoute`。`system_back_nesting_test` 用真实 appRouter 压入 歌单列表→歌单详情，连续两次 `handlePopRoute` 依次回到 /platform-playlists 与 /；`android_predictive_back_test` 断言清单值为 false。
+- **滑动切页底部栏不更新**：`HomeScreen._onPageChanged` 只更新自己的 `_currentIndex` 并 `context.go`，壳层 `AppRouteShell._tabIndex` 依赖 didChangeDependencies 镜像，实机/发布构建中不可靠，底部栏仍显示上一项。`TabHostScope` 新增 `onTabChanged` 回调；`HomeScreen._onPageChanged` 在壳内调用它，`AppRouteShell._onSwipeTabChanged` 直接 `setState(_tabIndex = i)` 并 `go('/?tab=i')`；独立运行时仍走本地 navBar。Material 与玻璃共用该索引。`home_swipe_nav_sync_test` 用真实路由左右滑动，断言外层 AppBottomNavBar 与 Material NavigationBar 的 selectedIndex 以及 URL 同步变化。

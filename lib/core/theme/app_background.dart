@@ -3,10 +3,15 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:mconnect/core/platform/display_corner_radius.dart';
 import 'package:mconnect/core/theme/app_colors.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
-    show GlassContainer, GlassQuality, LiquidGlassSettings;
+    show
+        GlassContainer,
+        GlassQuality,
+        LiquidGlassSettings,
+        LiquidRoundedSuperellipse;
 
 import '../design/design_tokens.dart';
 import 'app_background_provider.dart';
@@ -628,6 +633,12 @@ class PlayerGlassRouteSurface extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appBackgroundSettingsProvider);
     final tokens = DesignTokens.of(context);
+    // The physical screen corner radius shapes the glass rim; null (loading /
+    // unavailable / non-Android) falls back as described below.
+    final cornerAsync = ref.watch(displayCornerRadiusProvider);
+    final cornerRadius = cornerAsync.valueOrNull;
+    final cornerUnavailable =
+        cornerAsync.hasValue && (cornerRadius == null || cornerRadius <= 0);
     final imagePath = settings.enabled ? settings.imagePath : null;
     final hasImage =
         imagePath != null &&
@@ -748,16 +759,25 @@ class PlayerGlassRouteSurface extends ConsumerWidget {
             // within the glass style the package still degrades internally when
             // `ImageFilter.isShaderFilterSupported` is false (Windows, and the
             // test environment).
-            Positioned.fill(
-              child: IgnorePointer(
-                child: GlassContainer(
-                  key: const Key('player-glass-liquid-layer'),
-                  // Explicit quality: `resolveQuality` falls back to `premium` when
-                  // this is null, which would be far more expensive than the page
-                  // needs (阶段 C 已确认该 fallback 行为).
-                  quality: GlassQuality.standard,
-                  useOwnLayer: true,
-                  settings: const LiquidGlassSettings(
+            if (!cornerUnavailable)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: GlassContainer(
+                    key: const Key('player-glass-liquid-layer'),
+                    // Explicit quality: `resolveQuality` falls back to `premium` when
+                    // this is null, which would be far more expensive than the page
+                    // needs (阶段 C 已确认该 fallback 行为).
+                    quality: GlassQuality.standard,
+                    useOwnLayer: true,
+                    // Follow the physical screen corners when we know them: a
+                    // fixed 16dp rim is cut off by large-radius displays, which
+                    // is what made the highlight look broken at the corners.
+                    // When the radius cannot be read this whole layer is omitted
+                    // (see `cornerUnavailable`) so no clipped rim is drawn.
+                    shape: cornerRadius != null && cornerRadius > 0
+                        ? LiquidRoundedSuperellipse(borderRadius: cornerRadius)
+                        : const LiquidRoundedSuperellipse(borderRadius: 16),
+                    settings: const LiquidGlassSettings(
                     // Tuned for *text legibility*, not for the demo look. The
                     // values that were here (chromaticAberration 0.02, blur 6)
                     // were picked against a full-screen photo, where the colour

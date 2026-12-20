@@ -165,7 +165,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _onPageChanged(int i) {
     if (i == _currentIndex) return;
     setState(() => _currentIndex = i);
-    context.go(i == 0 ? '/' : '/?tab=$i');
+    // Inside the shell the bottom capsule is drawn by AppRouteShell from its
+    // own index; a swipe must push the new tab there or the pill stays on the
+    // tab we came from. Standalone (tests / no shell) keeps the local nav bar
+    // and just updates the location.
+    final host = TabHostScope.maybeOf(context);
+    final onTabChanged = host?.onTabChanged;
+    if (onTabChanged != null) {
+      onTabChanged(i);
+    } else {
+      context.go(i == 0 ? '/' : '/?tab=$i');
+    }
   }
 
   Widget _screenFor(int i) {

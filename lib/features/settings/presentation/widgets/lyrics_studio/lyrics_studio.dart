@@ -71,9 +71,6 @@ class LyricsStudio extends ConsumerWidget {
         ? floating.toOverlayConfig()
         : taskbar.toOverlayConfig();
     final enabled = isFloating ? floating.enabled : taskbar.enabled;
-    final reduceMotion = isFloating
-        ? floating.reduceMotion
-        : taskbar.reduceMotion;
     final theme = Theme.of(context);
 
     return Card(
@@ -165,92 +162,9 @@ class LyricsStudio extends ConsumerWidget {
             const FloatingLyricsSections()
           else
             const TaskbarLyricsSections(),
-          SwitchListTile(
-            key: const Key('lyrics-studio-reduce-motion'),
-            dense: true,
-            secondary: const Icon(Icons.animation_outlined),
-            title: const Text('减少动态效果'),
-            subtitle: const Text('开启后所有行动画与窗口动画都变成硬切，只保留文字本身的变化'),
-            value: reduceMotion,
-            onChanged: (value) => isFloating
-                ? ref
-                      .read(floatingLyricsProvider.notifier)
-                      .setReduceMotion(value)
-                : ref
-                      .read(taskbarLyricsProvider.notifier)
-                      .setReduceMotion(value),
-          ),
-          if (reduceMotion) _ReduceMotionNotice(surface: surface),
-          // 标题里带上当前表面：这两个选择器是**按表面分开存**的（悬浮窗与
-          // 任务栏各一套）。用户滚到这一段时上面的表面切换器常常已经滚出屏幕，
-          // 于是"改了没效果"最可能的真实原因是改到了另一个表面上。
-          AnimationPicker<LyricsLineTransition>(
-            title: isFloating ? '行动画 · 悬浮窗' : '行动画 · 任务栏',
-            idPrefix: 'lyrics-line-animation',
-            subtitle: '★ 为任务栏推荐；窄条上纵向与翻转变换容易糊',
-            options: LyricsAnimationCatalog.lineChoicesFor(surface),
-            selected: config.lineAnimation,
-            onSelected: (value) => _setLineAnimation(ref, surface, value),
-          ),
-          AnimationPicker<LyricsWindowTransition>(
-            title: isFloating ? '窗口动画 · 悬浮窗' : '窗口动画 · 任务栏',
-            idPrefix: 'lyrics-window-animation',
-            options: LyricsAnimationCatalog.windowChoicesFor(surface),
-            selected: config.windowAnimation,
-            onSelected: (value) => _setWindowAnimation(ref, surface, value),
-          ),
-          _durationPicker(
-            context,
-            ref,
-            surface,
-            config,
-            smart: isFloating
-                ? floating.smartAnimationDuration
-                : taskbar.smartAnimationDuration,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-            child: Row(
-              children: <Widget>[
-                const Icon(Icons.speed_outlined, size: 20),
-                const SizedBox(width: 12),
-                const Text('缓动'),
-                const SizedBox(width: 12),
-                DropdownButton<LyricsEasing>(
-                  key: const Key('lyrics-studio-easing'),
-                  value: config.easing,
-                  onChanged: (value) {
-                    if (value == null) return;
-                    _setEasing(ref, surface, value);
-                  },
-                  items: <DropdownMenuItem<LyricsEasing>>[
-                    for (final easing in LyricsAnimationCatalog.easingOptions)
-                      DropdownMenuItem<LyricsEasing>(
-                        value: easing.value,
-                        child: Text(easing.label),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
+          LyricsAnimationSection(surface: surface),
         ],
       ),
-    );
-  }
-
-  Widget _durationPicker(
-    BuildContext context,
-    WidgetRef ref,
-    LyricsSurface surface,
-    LyricsOverlayConfig config, {
-    required bool smart,
-  }) {
-    return _DurationSection(
-      surface: surface,
-      config: config,
-      smartDuration: smart,
     );
   }
 
@@ -272,6 +186,108 @@ class LyricsStudio extends ConsumerWidget {
       // A missing native window is not an error: the in-app preview already
       // showed the animation.
     }
+  }
+}
+
+/// The motion controls for one overlay surface (floating window / taskbar).
+///
+/// Shared by the desktop LyricsStudio and the Android floating-lyrics settings
+/// page. Extracted verbatim so both surfaces offer the same pickers; the
+/// wording stays in this file (already hard-coded Chinese like the studio).
+class LyricsAnimationSection extends ConsumerWidget {
+  const LyricsAnimationSection({
+    super.key,
+    required this.surface,
+    this.showWindowAnimation = true,
+  });
+
+  final LyricsSurface surface;
+
+  /// Android's overlay has no window open/close animation: hide a control that
+  /// could not do anything there.
+  final bool showWindowAnimation;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final floating = ref.watch(floatingLyricsProvider);
+    final taskbar = ref.watch(taskbarLyricsProvider);
+    final isFloating = surface == LyricsSurface.floating;
+    final config = isFloating
+        ? floating.toOverlayConfig()
+        : taskbar.toOverlayConfig();
+    final reduceMotion = isFloating
+        ? floating.reduceMotion
+        : taskbar.reduceMotion;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SwitchListTile(
+          key: const Key('lyrics-studio-reduce-motion'),
+          dense: true,
+          secondary: const Icon(Icons.animation_outlined),
+          title: const Text('减少动态效果'),
+          subtitle: const Text('开启后所有行动画与窗口动画都变成硬切，只保留文字本身的变化'),
+          value: reduceMotion,
+          onChanged: (value) => isFloating
+              ? ref
+                    .read(floatingLyricsProvider.notifier)
+                    .setReduceMotion(value)
+              : ref.read(taskbarLyricsProvider.notifier).setReduceMotion(value),
+        ),
+        if (reduceMotion) _ReduceMotionNotice(surface: surface),
+        AnimationPicker<LyricsLineTransition>(
+          title: isFloating ? '行动画 · 悬浮窗' : '行动画 · 任务栏',
+          idPrefix: 'lyrics-line-animation',
+          subtitle: '★ 为任务栏推荐；窄条上纵向与翻转变换容易糊',
+          options: LyricsAnimationCatalog.lineChoicesFor(surface),
+          selected: config.lineAnimation,
+          onSelected: (value) => _setLineAnimation(ref, surface, value),
+        ),
+        if (showWindowAnimation)
+          AnimationPicker<LyricsWindowTransition>(
+            title: isFloating ? '窗口动画 · 悬浮窗' : '窗口动画 · 任务栏',
+            idPrefix: 'lyrics-window-animation',
+            options: LyricsAnimationCatalog.windowChoicesFor(surface),
+            selected: config.windowAnimation,
+            onSelected: (value) => _setWindowAnimation(ref, surface, value),
+          ),
+        _DurationSection(
+          surface: surface,
+          config: config,
+          smartDuration: isFloating
+              ? floating.smartAnimationDuration
+              : taskbar.smartAnimationDuration,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Row(
+            children: <Widget>[
+              const Icon(Icons.speed_outlined, size: 20),
+              const SizedBox(width: 12),
+              const Text('缓动'),
+              const SizedBox(width: 12),
+              DropdownButton<LyricsEasing>(
+                key: const Key('lyrics-studio-easing'),
+                value: config.easing,
+                onChanged: (value) {
+                  if (value == null) return;
+                  _setEasing(ref, surface, value);
+                },
+                items: <DropdownMenuItem<LyricsEasing>>[
+                  for (final easing in LyricsAnimationCatalog.easingOptions)
+                    DropdownMenuItem<LyricsEasing>(
+                      value: easing.value,
+                      child: Text(easing.label),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
   }
 
   static Future<void> _setLineAnimation(
@@ -304,6 +320,7 @@ class LyricsStudio extends ConsumerWidget {
         : ref.read(taskbarLyricsProvider.notifier).setEasing(value);
   }
 }
+
 
 /// Explains the one state in which the animation pickers below do nothing.
 ///

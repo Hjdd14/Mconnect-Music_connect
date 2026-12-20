@@ -329,9 +329,15 @@ class LyricsDocument {
   /// * the leading `[start,dur]` has **no colons**, so this is not LRC and the
   ///   LRC regex never matches it — routing it to the LRC parser loses the whole
   ///   song silently;
-  /// * every `(start,dur,flags)` triple is one chunk **relative to the line
-  ///   start**, and a line carries one triple per chunk: that is the word-by-word
-  ///   timing;
+  /// * every `(start,dur,flags)` triple is one chunk on the **absolute song
+  ///   timeline** (milliseconds since the start of the track), matching the
+  ///   leading `[start,dur]`; a line carries one triple per chunk. The first
+  ///   chunk's start equals the line start, later chunks advance across the
+  ///   line. (An earlier version treated them as relative to the line start and
+  ///   added both - every word then began at twice its real time, so the played
+  ///   sweep never started and both the in-app and overlay lyrics stayed in the
+  ///   base colour for every YRC song. Verified against real responses: line
+  ///   [8810,1730] has chunks (8810,300) and (9110,280).)
   /// * the first lines of a real payload are credits (`制作人`, `作词`, …), not the
   ///   first sung line, so nothing here may assume line 0 is the first lyric.
   ///
@@ -360,7 +366,8 @@ class LyricsDocument {
         words.add(
           WordTiming(
             word: chunkText,
-            start: Duration(milliseconds: lineStartMs + chunkStartMs),
+            // Absolute on the song timeline - do NOT add lineStartMs again.
+            start: Duration(milliseconds: chunkStartMs),
             duration: Duration(milliseconds: chunkDurationMs),
           ),
         );
