@@ -68,10 +68,11 @@ class MotionScheme {
   }
 
   /// Style-only variant for callers that have no context (router helpers).
-  static MotionScheme forStyle(DesignStyle style) =>
-      forTokens(style == DesignStyle.glass
-          ? DesignTokens.glass(const ColorScheme.light())
-          : DesignTokens.flat(const ColorScheme.light()));
+  static MotionScheme forStyle(DesignStyle style) => forTokens(
+    style == DesignStyle.glass
+        ? DesignTokens.glass(const ColorScheme.light())
+        : DesignTokens.flat(const ColorScheme.light()),
+  );
 }
 
 /// Durations that stay constant across styles on purpose.

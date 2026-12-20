@@ -292,8 +292,14 @@ void main() {
     final picker = find.byKey(const Key('lyrics-line-animation-fadeThrough'));
     expect(picker, findsOneWidget);
     expect(find.byKey(const Key('lyrics-window-animation-fade')), findsNothing);
-    expect(find.byKey(const Key('lyrics-studio-reduce-motion')), findsOneWidget);
-    expect(find.byKey(const Key('lyrics-studio-smart-duration-floating')), findsOneWidget);
+    expect(
+      find.byKey(const Key('lyrics-studio-reduce-motion')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('lyrics-studio-smart-duration-floating')),
+      findsOneWidget,
+    );
 
     await tester.tap(picker);
     await tester.pump();
@@ -403,7 +409,7 @@ void main() {
     );
 
     // The section heading was renamed when the two styles became complete
-// languages (flat / liquid glass) instead of Material/Miuix dialects.
+    // languages (flat / liquid glass) instead of Material/Miuix dialects.
     expect(find.text('界面风格'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const Key('ui-style-tile')),
@@ -735,7 +741,6 @@ Future<void> _dragUntilTextVisible(WidgetTester tester, String label) async {
     }
   }
 }
-
 
 /// A notifier that only updates its own state: tapping a picker must not start
 /// the native overlay sync (that unawaited work keeps the test's teardown alive

@@ -38,11 +38,9 @@ void main() {
     source.add(false);
     await Future<void>.delayed(gap * 3);
 
-    expect(
-      emitted,
-      [false],
-      reason: '三次抖动只应产出最终落点一次；中间那个 true 绝不能漏出去，否则消费方会白刷一轮',
-    );
+    expect(emitted, [
+      false,
+    ], reason: '三次抖动只应产出最终落点一次；中间那个 true 绝不能漏出去，否则消费方会白刷一轮');
     await sub.cancel();
     await source.close();
   });

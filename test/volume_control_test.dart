@@ -49,15 +49,16 @@ class _Player extends PlayerNotifier {
   }
 }
 
-Future<void> _pump(WidgetTester tester, PlayerNotifier player, Widget child) async {
+Future<void> _pump(
+  WidgetTester tester,
+  PlayerNotifier player,
+  Widget child,
+) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [playerProvider.overrideWith((ref) => player)],
       child: MaterialApp(
-        home: Scaffold(
-          body: Center(child: child),
-          bottomNavigationBar: null,
-        ),
+        home: Scaffold(body: Center(child: child), bottomNavigationBar: null),
       ),
     ),
   );
@@ -113,7 +114,9 @@ void main() {
       expect(find.byKey(VolumeControl.sliderKey), findsNothing);
     });
 
-    testWidgets('the glyph follows the level and the mute flag', (tester) async {
+    testWidgets('the glyph follows the level and the mute flag', (
+      tester,
+    ) async {
       final player = _Player();
       await _pump(
         tester,
@@ -180,11 +183,7 @@ void main() {
   group('icon + popup shape (narrow bar / mobile page)', () {
     testWidgets('tapping opens a popup with a working slider', (tester) async {
       final player = _Player();
-      await _pump(
-        tester,
-        player,
-        const VolumeControlButton(),
-      );
+      await _pump(tester, player, const VolumeControlButton());
 
       await tester.tap(find.byKey(VolumeControl.muteButtonKey));
       await tester.pumpAndSettle();

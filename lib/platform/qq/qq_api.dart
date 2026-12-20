@@ -1505,7 +1505,8 @@ class QqApi {
     if (numeric == null || numeric <= 0) {
       throw ApiException(
         message: zhAppLocalizations.netRequestFailed,
-        details: 'fcg_play_single_song has no data[0].id (songmid=$mid): '
+        details:
+            'fcg_play_single_song has no data[0].id (songmid=$mid): '
             'without the numeric songid the comment API cannot be addressed',
         code: ApiErrorCode.notFound,
         platform: PlatformType.qq.displayName,
@@ -1534,7 +1535,8 @@ class QqApi {
     if (bizId.isEmpty || !RegExp(r'^\d+$').hasMatch(bizId)) {
       throw ApiException(
         message: zhAppLocalizations.netRequestFailed,
-        details: 'BizId must be the numeric songid, got "$bizId": QQ answers '
+        details:
+            'BizId must be the numeric songid, got "$bizId": QQ answers '
             'req_0.code=10000 + TotalCmNum=0 for a songmid (silent failure)',
         code: ApiErrorCode.serverError,
         platform: PlatformType.qq.displayName,
@@ -1604,7 +1606,8 @@ class QqApi {
     final data = _asMap(module['data']);
     throw ApiException(
       message: zhAppLocalizations.netRequestFailed,
-      details: 'musicu req_0.code=$code '
+      details:
+          'musicu req_0.code=$code '
           'SubCode=${data['SubCode']} Msg=${data['Msg']} '
           '(comment API: BizId must be the numeric songid, '
           'PageSize must be <= $maxCommentPageSize)',

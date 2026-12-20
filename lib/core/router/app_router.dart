@@ -315,10 +315,8 @@ GoRouter createAppRouter({
             path: '/scene/:id',
             // 未知 id 直接回发现页：listeningSceneById 故意返回 null 而不是
             // 兜底成第一个场景（与 PlatformType.tryParse 不肯默认网易云同一个教训）。
-            redirect: (context, state) => listeningSceneById(
-                  state.pathParameters['id'],
-                ) ==
-                    null
+            redirect: (context, state) =>
+                listeningSceneById(state.pathParameters['id']) == null
                 ? '/'
                 : null,
             pageBuilder: (context, state) => _appLeafPage(
@@ -492,6 +490,7 @@ class _DesktopRouteBacking extends StatelessWidget {
 AppMotionPage<void> _appPage(
   GoRouterState state,
   Widget child, {
+
   /// Whether this page is the shell (sidebar/capsules/nested navigator).
   ///
   /// The shell's page key must NOT follow the matched path: go_router derives
@@ -625,13 +624,7 @@ AppMotionPage<void> _appPage(
 /// pages (which the nested navigator holds) and the inset belongs inside them —
 /// both for the reason spelled out on [_appPage].
 AppMotionPage<void> _appShellPage(GoRouterState state, Widget child) =>
-    _appPage(
-      state,
-      child,
-      frost: false,
-      insetContent: false,
-      stableKey: true,
-    );
+    _appPage(state, child, frost: false, insetContent: false, stableKey: true);
 
 /// A routed page inside the shell, or a top-level page outside it.
 ///

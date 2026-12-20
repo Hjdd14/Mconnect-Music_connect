@@ -127,7 +127,11 @@ void main() {
       final platform = FakeMusicPlatform()
         ..pageBuilder = (request) {
           if (request.offset == 0) {
-            return _page(latest: [_comment('c1'), _comment('c2')], total: 4, hasMore: true);
+            return _page(
+              latest: [_comment('c1'), _comment('c2')],
+              total: 4,
+              hasMore: true,
+            );
           }
           return _page(
             // 平台在翻页边界重复吐了 c2（新增评论把整页往后推一格是常态）
@@ -148,7 +152,8 @@ void main() {
 
     test('300 ms 内连续触发只发一次请求', () async {
       final platform = FakeMusicPlatform()
-        ..pageBuilder = (_) => _page(latest: [_comment('c1')], total: 2, hasMore: true);
+        ..pageBuilder = (_) =>
+            _page(latest: [_comment('c1')], total: 2, hasMore: true);
       final notifier = build(platform);
       await notifier.load();
 
@@ -173,7 +178,8 @@ void main() {
 
     test('翻页失败保留已加载的数据，只置 error', () async {
       final platform = FakeMusicPlatform()
-        ..pageBuilder = (_) => _page(latest: [_comment('c1')], total: 5, hasMore: true);
+        ..pageBuilder = (_) =>
+            _page(latest: [_comment('c1')], total: 5, hasMore: true);
       final notifier = build(platform);
       await notifier.load();
 
@@ -191,7 +197,8 @@ void main() {
   group('target id 换算', () {
     test('先 resolve 再拿 target 去请求，命中缓存后不再换算', () async {
       final cache = CommentTargetCache();
-      final platform = FakeMusicPlatform()..resolvedTarget = 'HASH-9'
+      final platform = FakeMusicPlatform()
+        ..resolvedTarget = 'HASH-9'
         ..pageBuilder = (_) => _page(latest: [_comment('c1')], total: 1);
       final notifier = build(platform, cache: cache);
 
@@ -305,7 +312,10 @@ void main() {
     test('老版本存下来的 JSON 缺键时回落到默认值', () {
       expect(CommentsSettings.fromJson(null).enabled, isTrue);
       expect(CommentsSettings.fromJson(<String, dynamic>{}).enabled, isTrue);
-      expect(CommentsSettings.fromJson(<String, dynamic>{}).allowPosting, isFalse);
+      expect(
+        CommentsSettings.fromJson(<String, dynamic>{}).allowPosting,
+        isFalse,
+      );
       expect(
         CommentsSettings.fromJson(<String, dynamic>{'enabled': false}).enabled,
         isFalse,

@@ -16,13 +16,13 @@ import 'package:flutter_test/flutter_test.dart';
 /// no longer builds in a bare test environment.
 void main() {
   final router = File('lib/core/router/app_router.dart').readAsStringSync();
-  final bottomNav =
-      File('lib/core/widgets/app_bottom_nav_bar.dart').readAsStringSync();
-  final player =
-      File('lib/features/player/presentation/screens/player_screen.dart')
-          .readAsStringSync();
-  final sidebar =
-      File('lib/core/desktop/desktop_sidebar.dart').readAsStringSync();
+  final bottomNav = File('lib/core/widgets/app_bottom_nav_bar.dart')
+      .readAsStringSync();
+  final player = File(
+    'lib/features/player/presentation/screens/player_screen.dart',
+  ).readAsStringSync();
+  final sidebar = File('lib/core/desktop/desktop_sidebar.dart')
+      .readAsStringSync();
 
   test('the router still declares every route', () {
     final paths = RegExp(r"path: '([^']+)'")
@@ -31,11 +31,7 @@ void main() {
         .whereType<String>()
         .where((p) => p.isNotEmpty)
         .toList();
-    expect(
-      paths.length,
-      33,
-      reason: '路由数量变了：新增可以（同步改数字），删除不行。当前:$paths',
-    );
+    expect(paths.length, 33, reason: '路由数量变了：新增可以（同步改数字），删除不行。当前:$paths');
     for (final required in <String>[
       '/player',
       '/queue',

@@ -15,7 +15,9 @@ const _song = Song(
 
 void main() {
   Widget host(Widget child) => ProviderScope(
-    child: MaterialApp(home: Scaffold(body: SizedBox(width: 400, child: child))),
+    child: MaterialApp(
+      home: Scaffold(body: SizedBox(width: 400, child: child)),
+    ),
   );
 
   testWidgets('SongRow renders index, title, artist and trailing', (
@@ -62,11 +64,7 @@ void main() {
     var longs = 0;
     await tester.pumpWidget(
       host(
-        SongRow(
-          song: _song,
-          onTap: () => taps++,
-          onLongPress: () => longs++,
-        ),
+        SongRow(song: _song, onTap: () => taps++, onLongPress: () => longs++),
       ),
     );
     await tester.pump();

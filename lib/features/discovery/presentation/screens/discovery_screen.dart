@@ -257,66 +257,66 @@ class _RecommendationGrid extends ConsumerWidget {
         childAspectRatio: 0.75,
       ),
       itemCount: allSongs.length.clamp(0, 9),
-        itemBuilder: (context, index) {
-          final entry = allSongs[index];
-          final song = entry.song;
-          final color = platformColor(entry.platform);
+      itemBuilder: (context, index) {
+        final entry = allSongs[index];
+        final song = entry.song;
+        final color = platformColor(entry.platform);
 
-          return GestureDetector(
-            onTap: () => ref
-                .read(playerProvider.notifier)
-                .playPlaylist(songs, startIndex: index),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: song.coverUrl != null
-                        ? CachedNetworkImage(
-                            imageUrl: song.coverUrl!,
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            memCacheWidth: 600,
-                            placeholder: (_, _) => Container(
-                              color: color.withValues(alpha: 0.1),
-                              child: Icon(Icons.music_note, color: color),
-                            ),
-                            errorWidget: (_, _, _) => Container(
-                              color: color.withValues(alpha: 0.1),
-                              child: Icon(Icons.music_note, color: color),
-                            ),
-                          )
-                        : Container(
+        return GestureDetector(
+          onTap: () => ref
+              .read(playerProvider.notifier)
+              .playPlaylist(songs, startIndex: index),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: song.coverUrl != null
+                      ? CachedNetworkImage(
+                          imageUrl: song.coverUrl!,
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                          memCacheWidth: 600,
+                          placeholder: (_, _) => Container(
                             color: color.withValues(alpha: 0.1),
                             child: Icon(Icons.music_note, color: color),
                           ),
-                  ),
+                          errorWidget: (_, _, _) => Container(
+                            color: color.withValues(alpha: 0.1),
+                            child: Icon(Icons.music_note, color: color),
+                          ),
+                        )
+                      : Container(
+                          color: color.withValues(alpha: 0.1),
+                          child: Icon(Icons.music_note, color: color),
+                        ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  song.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                song.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
+              ),
+              Text(
+                song.artistNames,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Theme.of(context).colorScheme.outline,
                 ),
-                Text(
-                  song.artistNames,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

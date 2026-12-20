@@ -20,9 +20,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       const MaterialApp(
-        home: Scaffold(
-          body: Center(child: SongCover(url: null, size: 48)),
-        ),
+        home: Scaffold(body: Center(child: SongCover(url: null, size: 48))),
       ),
     );
     await tester.pump();
@@ -66,7 +64,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
-            home: Scaffold(body: PlatformBadge(platform: platform, compact: true)),
+            home: Scaffold(
+              body: PlatformBadge(platform: platform, compact: true),
+            ),
           ),
         ),
       );
@@ -75,41 +75,43 @@ void main() {
     }
   });
 
-  testWidgets('InlineNotice with onRetry renders a button, without it does not', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Column(
-            children: [
-              InlineNotice(message: '出错了', tone: NoticeTone.error, onRetry: () {}),
-              const InlineNotice(message: '只是提示'),
-            ],
+  testWidgets(
+    'InlineNotice with onRetry renders a button, without it does not',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                InlineNotice(
+                  message: '出错了',
+                  tone: NoticeTone.error,
+                  onRetry: () {},
+                ),
+                const InlineNotice(message: '只是提示'),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    expect(find.text('重试'), findsOneWidget);
-    expect(find.text('只是提示'), findsOneWidget);
-  });
+      );
+      await tester.pump();
+      expect(find.text('重试'), findsOneWidget);
+      expect(find.text('只是提示'), findsOneWidget);
+    },
+  );
 
   test('radius and type scales are ordered and finite', () {
     expect(AppRadius.xs < AppRadius.sm, isTrue);
     expect(AppRadius.sm < AppRadius.md, isTrue);
     expect(AppRadius.md < AppRadius.lg, isTrue);
-    expect(
-      <double>[
-        AppText.label.fontSize!,
-        AppText.caption.fontSize!,
-        AppText.subtitle.fontSize!,
-        AppText.body.fontSize!,
-        AppText.section.fontSize!,
-        AppText.h2.fontSize!,
-        AppText.h1.fontSize!,
-      ],
-      orderedEquals(<double>[11, 12, 13, 14, 16, 20, 24]),
-    );
+    expect(<double>[
+      AppText.label.fontSize!,
+      AppText.caption.fontSize!,
+      AppText.subtitle.fontSize!,
+      AppText.body.fontSize!,
+      AppText.section.fontSize!,
+      AppText.h2.fontSize!,
+      AppText.h1.fontSize!,
+    ], orderedEquals(<double>[11, 12, 13, 14, 16, 20, 24]));
   });
 }

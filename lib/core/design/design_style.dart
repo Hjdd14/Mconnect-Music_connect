@@ -143,4 +143,3 @@ final desktopDesignStyleProvider =
     StateNotifierProvider<UiStyleNotifier, UiStyleSettings>(
       (ref) => UiStyleNotifier(isDesktop: true),
     );
-

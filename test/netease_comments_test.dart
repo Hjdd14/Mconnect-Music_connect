@@ -169,9 +169,8 @@ void main() {
 
       // 服务端"不老实"的情形：offset=20 的响应里仍然带着 hotComments。
       final backend = _FakeBackend(alwaysFirstPage: true);
-      final second = await NeteasePlatform(
-        api: NeteaseApi(dio: backend.dio),
-      ).getComments('186016', offset: 20);
+      final second = await NeteasePlatform(api: NeteaseApi(dio: backend.dio))
+          .getComments('186016', offset: 20);
 
       expect(second.hot, isEmpty, reason: '翻页时热评必须为空，否则 UI 会重复插入');
       expect(second.latest, isNotEmpty);
@@ -210,9 +209,8 @@ void main() {
 
     test('total 与 more 原样透传（total 极大、hasMore 以服务端 more 为准）', () async {
       final backend = _FakeBackend();
-      final page = await NeteasePlatform(
-        api: NeteaseApi(dio: backend.dio),
-      ).getComments('186016');
+      final page = await NeteasePlatform(api: NeteaseApi(dio: backend.dio))
+          .getComments('186016');
 
       expect(page.total, 1969866);
       expect(page.hasMore, isTrue);
@@ -257,11 +255,7 @@ void main() {
       final addRequest = backend.addRequests.single;
       expect(addRequest.method, 'POST');
       expect(addRequest.queryParameters['threadId'], 'R_SO_4_186016');
-      expect(
-        addRequest.queryParameters['content'],
-        '好听',
-        reason: '正文要去掉首尾空白',
-      );
+      expect(addRequest.queryParameters['content'], '好听', reason: '正文要去掉首尾空白');
       expect(addRequest.queryParameters['csrf_token'], csrf);
       expect(addRequest.uri.toString(), contains('threadId=R_SO_4_186016'));
     });
@@ -323,7 +317,11 @@ void main() {
       final platform = await _loggedInPlatform(
         _FakeBackend(
           // 实测：失败响应体里 message/msg 都是 null。
-          addCommentResponse: const {'code': -447, 'message': null, 'msg': null},
+          addCommentResponse: const {
+            'code': -447,
+            'message': null,
+            'msg': null,
+          },
         ),
       );
 
@@ -341,9 +339,8 @@ void main() {
 
   test('解析出来的是共享模型 MusicComment（不是平台私有类型）', () async {
     final backend = _FakeBackend();
-    final page = await NeteasePlatform(
-      api: NeteaseApi(dio: backend.dio),
-    ).getComments('186016');
+    final page = await NeteasePlatform(api: NeteaseApi(dio: backend.dio))
+        .getComments('186016');
 
     expect(page.latest.first, isA<MusicComment>());
     expect(page.hot.first, isA<MusicComment>());

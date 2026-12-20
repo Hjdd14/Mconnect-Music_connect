@@ -50,14 +50,8 @@ class MusicComment {
           likedByMe == other.likedByMe;
 
   @override
-  int get hashCode => Object.hash(
-    id,
-    content,
-    createdAt,
-    authorName,
-    likeCount,
-    likedByMe,
-  );
+  int get hashCode =>
+      Object.hash(id, content, createdAt, authorName, likeCount, likedByMe);
 
   @override
   String toString() => 'MusicComment($id, $authorName)';

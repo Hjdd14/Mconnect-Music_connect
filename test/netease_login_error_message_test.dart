@@ -14,7 +14,8 @@ Dio _failingDio({
   DioExceptionType type = DioExceptionType.connectionError,
   Object? innerError,
   int? statusCode,
-  String message = 'DioException [connection error]: SocketException: '
+  String message =
+      'DioException [connection error]: SocketException: '
       'Failed host lookup: music.163.com',
 }) {
   final dio = Dio(BaseOptions(baseUrl: 'https://music.163.com'));
@@ -47,7 +48,8 @@ NeteasePlatform _platform(Dio dio) =>
 void main() {
   group('网易云手机号登录的失败文案', () {
     test('sendPhoneCode：传输错误不把 DioException.toString() 当文案', () async {
-      final result = await _platform(_failingDio()).sendPhoneCode('13800000000');
+      final result = await _platform(_failingDio())
+          .sendPhoneCode('13800000000');
 
       expect(result.success, isFalse);
       expect(result.error, isNotNull);
@@ -86,7 +88,8 @@ void main() {
     });
 
     test('文案里不出现裸的 "Exception:" 前缀', () async {
-      final result = await _platform(_failingDio()).sendPhoneCode('13800000000');
+      final result = await _platform(_failingDio())
+          .sendPhoneCode('13800000000');
 
       expect(result.error, isNotNull);
       expect(result.error, isNot(startsWith('Exception')));

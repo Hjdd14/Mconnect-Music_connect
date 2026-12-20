@@ -50,7 +50,9 @@ abstract final class LyricsTransitionDuration {
       return math.min(manual > 0 ? manual : fallbackMs, smartMaxMs);
     }
     final spanMs = nextStart.inMilliseconds - lineStart.inMilliseconds;
-    if (spanMs <= 0) return math.min(manual, smartMaxMs).clamp(smartMinMs, smartMaxMs);
+    if (spanMs <= 0) {
+      return math.min(manual, smartMaxMs).clamp(smartMinMs, smartMaxMs);
+    }
     final characters = text.runes.length.clamp(0, 24);
     final target = spanMs * smartSpanRatio + characters * 4.0;
     final cap = math.min(spanMs * smartSpanCap, smartMaxMs.toDouble());

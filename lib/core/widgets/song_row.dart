@@ -151,7 +151,9 @@ class SongRow extends StatelessWidget {
                     '$index',
                     textAlign: TextAlign.right,
                     style: AppText.caption.copyWith(
-                      color: isCurrent ? scheme.primary : scheme.onSurfaceVariant,
+                      color: isCurrent
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
                     ),
                   ),
                 ),

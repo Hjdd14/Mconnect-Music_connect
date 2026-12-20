@@ -70,10 +70,7 @@ class DesktopDensityNotifier extends StateNotifier<DesktopDensitySettings> {
     try {
       if (!Hive.isBoxOpen(_box)) return const DesktopDensitySettings();
       final box = Hive.box(_box);
-      return DesktopDensitySettings.fromJson(
-        box.get(_key),
-        box.get(_widthKey),
-      );
+      return DesktopDensitySettings.fromJson(box.get(_key), box.get(_widthKey));
     } catch (e) {
       debugPrint('DesktopDensityNotifier restore failed: $e');
       return const DesktopDensitySettings();

@@ -17,7 +17,10 @@ void main() {
   /// 用 `find.byKey(..., skipOffstage: false)` 数播放页而不是读
   /// `currentConfiguration`：imperative push 之后 delegate 的 configuration
   /// 仍停在壳层路由，只有页面树里会真的多出一层。
-  Future<GoRouter> pumpHarness(WidgetTester tester, {required String initial}) async {
+  Future<GoRouter> pumpHarness(
+    WidgetTester tester, {
+    required String initial,
+  }) async {
     final router = GoRouter(
       initialLocation: initial,
       routes: [
@@ -80,8 +83,8 @@ void main() {
       reason: '第二次 push 会让用户按一次返回"没反应"（桌面端旧行为）',
     );
     // 直接以 /player 为初始路由时它本身就是根，没有可返回的壳层；这里只验证
-      // "没有多压一层"——如果 helper 真的 push 了，栈里会变成两层，而
-      // canPop 会变 true。
+    // "没有多压一层"——如果 helper 真的 push 了，栈里会变成两层，而
+    // canPop 会变 true。
     expect(
       router.canPop(),
       isFalse,

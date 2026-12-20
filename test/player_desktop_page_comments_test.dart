@@ -101,7 +101,11 @@ void main() {
     await _pump(
       tester,
       const Scaffold(
-        body: SizedBox(width: 380, height: 800, child: DesktopNowPlayingPanel()),
+        body: SizedBox(
+          width: 380,
+          height: 800,
+          child: DesktopNowPlayingPanel(),
+        ),
       ),
     );
 

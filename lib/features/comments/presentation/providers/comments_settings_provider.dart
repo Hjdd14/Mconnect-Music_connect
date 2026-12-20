@@ -52,7 +52,8 @@ class CommentsSettings {
   int get hashCode => Object.hash(enabled, allowPosting);
 
   @override
-  String toString() => 'CommentsSettings(enabled: $enabled, posting: $allowPosting)';
+  String toString() =>
+      'CommentsSettings(enabled: $enabled, posting: $allowPosting)';
 }
 
 /// 读/写评论设置的存储 seam，形状照抄 [AudioEffectsSettingsStore]：
@@ -121,9 +122,7 @@ final commentsSettingsStoreProvider = Provider<CommentsSettingsStore>(
 
 final commentsSettingsProvider =
     StateNotifierProvider<CommentsSettingsNotifier, CommentsSettings>((ref) {
-      return CommentsSettingsNotifier(
-        ref.read(commentsSettingsStoreProvider),
-      );
+      return CommentsSettingsNotifier(ref.read(commentsSettingsStoreProvider));
     });
 
 class CommentsSettingsNotifier extends StateNotifier<CommentsSettings> {

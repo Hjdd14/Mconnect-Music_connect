@@ -112,6 +112,7 @@ class KugouEndpoints {
       'http://mobilecdn.kugou.com/api/v5/song/collect';
   static const String songUncollect =
       'http://mobilecdn.kugou.com/api/v5/song/uncollect';
+
   /// 歌曲评论列表。host 是 **gateway.kugou.com**，不是 www / mobilecdn
   /// （web 与 mobilecdn 的评论路由都被 WAF 在应用层之前挡掉：`Access Deny !!!`）。
   ///

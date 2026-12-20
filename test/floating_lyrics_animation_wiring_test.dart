@@ -214,8 +214,9 @@ void main() {
           // Windows 的 sink 只在 Windows 上由 provider 产出；这里注入同一个
           // 实现，让测试跑的就是桌面那条通道。
           desktopLyricsSinksProvider.overrideWith(
-            (ref) =>
-                <LyricsOverlaySink>[WindowsFloatingLyricsSink(channel: channel)],
+            (ref) => <LyricsOverlaySink>[
+              WindowsFloatingLyricsSink(channel: channel),
+            ],
           ),
         ],
       );
@@ -353,7 +354,6 @@ void main() {
       );
     });
   });
-
 }
 
 class _AnimTestPlayerNotifier extends PlayerNotifier {
@@ -383,6 +383,7 @@ const _animTestSong = Song(
   artists: [Artist(id: 'artist', name: 'Artist')],
   duration: Duration(minutes: 3),
 );
+
 class _AnimTestAudioController implements PlayerAudioController {
   final _positionController = StreamController<Duration>.broadcast();
   final _durationController = StreamController<Duration?>.broadcast();

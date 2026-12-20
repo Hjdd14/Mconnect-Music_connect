@@ -20,7 +20,11 @@ class _SearchPlatform extends FakeContentPlatform {
   String? lastKeyword;
 
   @override
-  Future<List<Song>> search(String keyword, {int page = 1, int limit = 30}) async {
+  Future<List<Song>> search(
+    String keyword, {
+    int page = 1,
+    int limit = 30,
+  }) async {
     lastKeyword = keyword;
     return _results;
   }
@@ -85,7 +89,9 @@ void main() {
 
   test('want 上限生效，不会一次灌满整个搜索结果', () async {
     final seed = _s('seed', '晴天');
-    final platform = _SearchPlatform(List.generate(20, (i) => _s('t$i', '歌$i')));
+    final platform = _SearchPlatform(
+      List.generate(20, (i) => _s('t$i', '歌$i')),
+    );
     final player = playerFor(platform, current: seed);
 
     final added = await player.extendQueueWithSimilar(want: 3);

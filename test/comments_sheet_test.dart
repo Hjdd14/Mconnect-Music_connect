@@ -34,10 +34,7 @@ CommentPage _page({
   bool hasMore = false,
 }) => CommentPage(hot: hot, latest: latest, total: total, hasMore: hasMore);
 
-Future<void> _pumpSheet(
-  WidgetTester tester,
-  FakeMusicPlatform platform,
-) async {
+Future<void> _pumpSheet(WidgetTester tester, FakeMusicPlatform platform) async {
   PlatformRegistry.register(platform);
   await tester.pumpWidget(
     ProviderScope(
@@ -79,7 +76,8 @@ void main() {
   });
 
   testWidgets('一条评论都没有时显示空态，而不是转圈或错误', (tester) async {
-    final platform = FakeMusicPlatform()..pageBuilder = (_) => CommentPage.empty;
+    final platform = FakeMusicPlatform()
+      ..pageBuilder = (_) => CommentPage.empty;
 
     await _pumpSheet(tester, platform);
     await tester.pumpAndSettle();
@@ -115,7 +113,8 @@ void main() {
   testWidgets('首屏读取失败显示整块错误态，点重试恢复', (tester) async {
     final platform = FakeMusicPlatform()
       ..readError = NetworkException()
-      ..pageBuilder = (_) => _page(latest: [_comment('c1', '恢复后的评论')], total: 1);
+      ..pageBuilder = (_) =>
+          _page(latest: [_comment('c1', '恢复后的评论')], total: 1);
 
     await _pumpSheet(tester, platform);
     await tester.pumpAndSettle();
@@ -134,20 +133,13 @@ void main() {
 
   testWidgets('热门为空时提示 + 自动切到最新', (tester) async {
     final platform = FakeMusicPlatform()
-      ..pageBuilder = (_) => _page(
-        hot: const [],
-        latest: [_comment('c1', '最新里的评论')],
-        total: 1,
-      );
+      ..pageBuilder = (_) =>
+          _page(hot: const [], latest: [_comment('c1', '最新里的评论')], total: 1);
 
     await _pumpSheet(tester, platform);
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('最新里的评论'),
-      findsOneWidget,
-      reason: '热门为空时用户不该停在一个空 tab 上',
-    );
+    expect(find.text('最新里的评论'), findsOneWidget, reason: '热门为空时用户不该停在一个空 tab 上');
     expect(find.text('还没有热门评论'), findsNothing);
   });
 

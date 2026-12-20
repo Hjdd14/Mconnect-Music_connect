@@ -1431,7 +1431,8 @@ class QqPlatform extends MusicPlatform {
     if (target == null || target.isEmpty) {
       throw ApiException(
         message: zhAppLocalizations.netRequestFailed,
-        details: 'QQ cannot resolve songmid=$songId to a numeric songid, '
+        details:
+            'QQ cannot resolve songmid=$songId to a numeric songid, '
             'which is what the comment API is indexed by',
         code: ApiErrorCode.notFound,
         platform: platformName,
@@ -1458,10 +1459,7 @@ class QqPlatform extends MusicPlatform {
         : const <MusicComment>[];
     return CommentPage(
       hot: hot,
-      latest: rows.latest
-          .map(_parseComment)
-          .whereType<MusicComment>()
-          .toList(),
+      latest: rows.latest.map(_parseComment).whereType<MusicComment>().toList(),
       total: rows.total,
       hasMore: rows.hasMore,
     );

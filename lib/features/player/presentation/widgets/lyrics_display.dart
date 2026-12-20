@@ -22,7 +22,11 @@ class LyricsDisplay extends ConsumerStatefulWidget {
   /// the left and a playing indicator on the right.
   final bool billboard;
 
-  const LyricsDisplay({super.key, this.isVisible = true, this.billboard = false});
+  const LyricsDisplay({
+    super.key,
+    this.isVisible = true,
+    this.billboard = false,
+  });
 
   @override
   ConsumerState<LyricsDisplay> createState() => _LyricsDisplayState();

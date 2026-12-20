@@ -94,9 +94,7 @@ void main() {
     expect(find.text('登录后可评论'), findsNothing);
   });
 
-  testWidgets('平台不支持发评论时整块不渲染（只读平台不该有永远失败的发送键）', (
-    tester,
-  ) async {
+  testWidgets('平台不支持发评论时整块不渲染（只读平台不该有永远失败的发送键）', (tester) async {
     await _pump(
       tester,
       platform: FakeMusicPlatform(postingSupport: false),
@@ -162,12 +160,7 @@ void main() {
   testWidgets('发送失败：SnackBar 带重试', (tester) async {
     final platform = FakeMusicPlatform()
       ..postError = ApiException(message: '平台说不行');
-    await _pump(
-      tester,
-      platform: platform,
-      allowPosting: true,
-      loggedIn: true,
-    );
+    await _pump(tester, platform: platform, allowPosting: true, loggedIn: true);
 
     await tester.enterText(find.byKey(const ValueKey('comments_input')), '试试');
     await tester.pump();
@@ -183,12 +176,7 @@ void main() {
   testWidgets('提交中禁用发送按钮，避免连点打三个请求', (tester) async {
     final gate = Completer<bool>();
     final platform = FakeMusicPlatform()..postGate = gate;
-    await _pump(
-      tester,
-      platform: platform,
-      allowPosting: true,
-      loggedIn: true,
-    );
+    await _pump(tester, platform: platform, allowPosting: true, loggedIn: true);
 
     await tester.enterText(find.byKey(const ValueKey('comments_input')), '慢一点');
     await tester.pump();

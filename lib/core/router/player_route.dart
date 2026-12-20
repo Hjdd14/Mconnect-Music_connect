@@ -23,7 +23,9 @@ void pushPlayerOnce(BuildContext context) {
   final here = GoRouterState.of(context).uri;
   if (here.path == playerRoutePath) return;
   context.push(
-    Uri(path: playerRoutePath, queryParameters: {'from': here.toString()})
-        .toString(),
+    Uri(
+      path: playerRoutePath,
+      queryParameters: {'from': here.toString()},
+    ).toString(),
   );
 }

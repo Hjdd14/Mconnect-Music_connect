@@ -286,10 +286,8 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
     // 网络断了），而且恢复网络后榜单/推荐停在旧数据。
     _networkStatus = ref.listenManual<AsyncValue<bool>>(
       networkStatusProvider,
-      (previous, next) => _onNetworkStatusChanged(
-        previous?.valueOrNull,
-        next.valueOrNull,
-      ),
+      (previous, next) =>
+          _onNetworkStatusChanged(previous?.valueOrNull, next.valueOrNull),
     );
   }
 
@@ -655,18 +653,15 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
             ),
             designStyleDesktop,
           )
-        : withDesignTokens(
-            switch (uiStyle) {
-              UiStyle.material => AppTheme.light(
-                seedColor: themeSettings.seedColor,
-              ),
-              UiStyle.miuix => miuixTheme(
-                brightness: Brightness.light,
-                seedColor: themeSettings.seedColor,
-              ),
-            },
-            uiStyle,
-          );
+        : withDesignTokens(switch (uiStyle) {
+            UiStyle.material => AppTheme.light(
+              seedColor: themeSettings.seedColor,
+            ),
+            UiStyle.miuix => miuixTheme(
+              brightness: Brightness.light,
+              seedColor: themeSettings.seedColor,
+            ),
+          }, uiStyle);
     final ThemeData darkTheme = DesktopShellPolicy.isEnabled
         ? withDesignTokens(
             desktopTheme(
@@ -675,18 +670,15 @@ class _MconnectAppState extends ConsumerState<MconnectApp>
             ),
             designStyleDesktop,
           )
-        : withDesignTokens(
-            switch (uiStyle) {
-              UiStyle.material => AppTheme.dark(
-                seedColor: themeSettings.seedColor,
-              ),
-              UiStyle.miuix => miuixTheme(
-                brightness: Brightness.dark,
-                seedColor: themeSettings.seedColor,
-              ),
-            },
-            uiStyle,
-          );
+        : withDesignTokens(switch (uiStyle) {
+            UiStyle.material => AppTheme.dark(
+              seedColor: themeSettings.seedColor,
+            ),
+            UiStyle.miuix => miuixTheme(
+              brightness: Brightness.dark,
+              seedColor: themeSettings.seedColor,
+            ),
+          }, uiStyle);
 
     return MaterialApp.router(
       title: 'Mconnect',

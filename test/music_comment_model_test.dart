@@ -61,7 +61,12 @@ void main() {
     });
 
     test('平台不给总数时 effectiveTotal 退回已加载条数', () {
-      final page = CommentPage(latest: [_comment(), _comment(id: 'c2')]);
+      final page = CommentPage(
+        latest: [
+          _comment(),
+          _comment(id: 'c2'),
+        ],
+      );
       expect(page.isEmpty, isFalse);
       expect(page.total, 0);
       expect(page.effectiveTotal, 2, reason: '酷狗不给 total，角标不能显示 0');
@@ -104,21 +109,30 @@ void main() {
 
     test('一分钟内显示刚刚', () {
       expect(
-        formatCommentTime(l10n, now.subtract(const Duration(seconds: 20)),
-            now: now),
+        formatCommentTime(
+          l10n,
+          now.subtract(const Duration(seconds: 20)),
+          now: now,
+        ),
         l10n.commonNow,
       );
     });
 
     test('分钟 / 小时 / 昨天 / 天前逐级降级', () {
       expect(
-        formatCommentTime(l10n, now.subtract(const Duration(minutes: 5)),
-            now: now),
+        formatCommentTime(
+          l10n,
+          now.subtract(const Duration(minutes: 5)),
+          now: now,
+        ),
         l10n.commonMinutesAgo(5),
       );
       expect(
-        formatCommentTime(l10n, now.subtract(const Duration(hours: 3)),
-            now: now),
+        formatCommentTime(
+          l10n,
+          now.subtract(const Duration(hours: 3)),
+          now: now,
+        ),
         l10n.commonHoursAgo(3),
       );
       // 27 小时前：已经跨过日历天，且超过 24 小时 ⇒ 说"昨天"而不是"27小时前"。

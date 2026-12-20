@@ -36,10 +36,7 @@ class DesktopCommand {
 /// keyboard-first list: type three letters, press Enter, done. Every entry here
 /// is a **router call or an existing provider method** — the palette never owns
 /// business state.
-Future<void> showDesktopCommandPalette(
-  BuildContext context,
-  WidgetRef ref,
-) {
+Future<void> showDesktopCommandPalette(BuildContext context, WidgetRef ref) {
   return showDialog<void>(
     context: context,
     barrierColor: DesignTokens.of(context).scrim,
@@ -224,7 +221,9 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
   Widget build(BuildContext context) {
     final tokens = DesignTokens.of(context);
     final commands = _filtered(_commands(context));
-    if (_active >= commands.length) _active = commands.isEmpty ? 0 : commands.length - 1;
+    if (_active >= commands.length) {
+      _active = commands.isEmpty ? 0 : commands.length - 1;
+    }
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -241,8 +240,8 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
             const SingleActivator(LogicalKeyboardKey.arrowUp): () {
               if (commands.isEmpty) return;
               setState(
-                () => _active =
-                    (_active - 1 + commands.length) % commands.length,
+                () =>
+                    _active = (_active - 1 + commands.length) % commands.length,
               );
             },
             const SingleActivator(LogicalKeyboardKey.enter): () {
@@ -294,7 +293,9 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
                           child: Text(
                             context.l10n.desktopCommandPaletteEmpty,
                             style: DesktopText.caption.copyWith(
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
                             ),
                           ),
                         )
@@ -313,9 +314,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
                                   horizontal: DesktopSpacing.md,
                                 ),
                                 color: selected
-                                    ? Theme.of(context)
-                                          .colorScheme
-                                          .primary
+                                    ? Theme.of(context).colorScheme.primary
                                           .withValues(alpha: 0.12)
                                     : null,
                                 child: Row(

@@ -66,7 +66,9 @@ Future<void> _pumpPlayerScreen(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        playerProvider.overrideWith((ref) => _SeededPlayer(isPlaying: isPlaying)),
+        playerProvider.overrideWith(
+          (ref) => _SeededPlayer(isPlaying: isPlaying),
+        ),
         commentsSettingsStoreProvider.overrideWithValue(
           MemoryCommentsSettingsStore({'enabled': commentsEnabled}),
         ),
@@ -194,20 +196,28 @@ void main() {
     final toggle = find.byKey(
       const ValueKey('player_lyrics_translation_toggle'),
     );
-    expect(container.read(lyricsDisplayModeProvider), LyricsDisplayMode.bilingual);
+    expect(
+      container.read(lyricsDisplayModeProvider),
+      LyricsDisplayMode.bilingual,
+    );
     await tester.tap(toggle);
     await tester.pump();
-    expect(container.read(lyricsDisplayModeProvider), LyricsDisplayMode.original);
+    expect(
+      container.read(lyricsDisplayModeProvider),
+      LyricsDisplayMode.original,
+    );
     await tester.tap(toggle);
     await tester.pump();
-    expect(container.read(lyricsDisplayModeProvider), LyricsDisplayMode.bilingual);
+    expect(
+      container.read(lyricsDisplayModeProvider),
+      LyricsDisplayMode.bilingual,
+    );
   });
 
   testWidgets('播放页 icon 组里出现评论入口', (tester) async {
     await _pumpPlayerScreen(
       tester,
-      platform: FakeMusicPlatform()
-        ..pageBuilder = (_) => CommentPage.empty,
+      platform: FakeMusicPlatform()..pageBuilder = (_) => CommentPage.empty,
     );
 
     expect(find.byKey(const ValueKey('comments_entry_button')), findsOneWidget);
@@ -215,11 +225,7 @@ void main() {
 
   testWidgets('设置关掉评论后播放页不渲染入口', (tester) async {
     final platform = FakeMusicPlatform();
-    await _pumpPlayerScreen(
-      tester,
-      platform: platform,
-      commentsEnabled: false,
-    );
+    await _pumpPlayerScreen(tester, platform: platform, commentsEnabled: false);
 
     expect(find.byKey(const ValueKey('comments_entry_button')), findsNothing);
     expect(platform.requests, isEmpty);

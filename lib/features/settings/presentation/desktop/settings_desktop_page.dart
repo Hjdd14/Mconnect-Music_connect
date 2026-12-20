@@ -662,9 +662,8 @@ class DesktopDensityCard extends ConsumerWidget {
                 DesktopDensity.comfortable => l.desktopDensityComfortable,
               },
               selected: density == current,
-              onTap: () => ref
-                  .read(desktopDensityProvider.notifier)
-                  .setDensity(density),
+              onTap: () =>
+                  ref.read(desktopDensityProvider.notifier).setDensity(density),
             ),
         ],
       ),

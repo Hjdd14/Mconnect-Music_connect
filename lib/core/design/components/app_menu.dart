@@ -120,7 +120,9 @@ Future<T?> showAppMenu<T>(
               Expanded(
                 child: Text(
                   item.label,
-                  style: AppText.body.copyWith(color: _foreground(scheme, item)),
+                  style: AppText.body.copyWith(
+                    color: _foreground(scheme, item),
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -165,8 +167,5 @@ RelativeRect _anchorFrom(BuildContext context, Offset? globalPosition) {
     box.size.bottomRight(Offset.zero),
     ancestor: overlay,
   );
-  return RelativeRect.fromRect(
-    Rect.fromPoints(topLeft, bottomRight),
-    bounds,
-  );
+  return RelativeRect.fromRect(Rect.fromPoints(topLeft, bottomRight), bounds);
 }

@@ -39,7 +39,9 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: const MaterialApp(
-        home: Scaffold(body: Center(child: CommentEntryButton(song: _song))),
+        home: Scaffold(
+          body: Center(child: CommentEntryButton(song: _song)),
+        ),
       ),
     ),
   );
@@ -69,7 +71,8 @@ void main() {
   });
 
   testWidgets('没有评论时不显示角标', (tester) async {
-    final platform = FakeMusicPlatform()..pageBuilder = (_) => CommentPage.empty;
+    final platform = FakeMusicPlatform()
+      ..pageBuilder = (_) => CommentPage.empty;
 
     await _pump(tester, platform: platform, enabled: true);
 

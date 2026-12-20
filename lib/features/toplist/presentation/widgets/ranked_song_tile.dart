@@ -88,7 +88,9 @@ class _RankBadge extends StatelessWidget {
       width: 34,
       height: 34,
       decoration: BoxDecoration(
-        color: isTop ? accent.withValues(alpha: 0.16) : cs.surfaceContainerHighest,
+        color: isTop
+            ? accent.withValues(alpha: 0.16)
+            : cs.surfaceContainerHighest,
         borderRadius: AppRadius.xsAll,
       ),
       alignment: Alignment.center,
@@ -157,11 +159,7 @@ class RankMovementBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     if (isNew == true) {
-      return const _Badge(
-        text: '新',
-        color: _up,
-        background: Color(0x1A2E9E5B),
-      );
+      return const _Badge(text: '新', color: _up, background: Color(0x1A2E9E5B));
     }
 
     final change = rankChange;
@@ -187,7 +185,11 @@ class RankMovementBadge extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(up ? Icons.arrow_drop_up : Icons.arrow_drop_down, color: color, size: 20),
+        Icon(
+          up ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+          color: color,
+          size: 20,
+        ),
         Text('${change.abs()}', style: AppText.label.copyWith(color: color)),
       ],
     );
@@ -195,7 +197,11 @@ class RankMovementBadge extends StatelessWidget {
 }
 
 class _Badge extends StatelessWidget {
-  const _Badge({required this.text, required this.color, required this.background});
+  const _Badge({
+    required this.text,
+    required this.color,
+    required this.background,
+  });
 
   final String text;
   final Color color;
@@ -205,10 +211,16 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(color: background, borderRadius: AppRadius.xsAll),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: AppRadius.xsAll,
+      ),
       child: Text(
         text,
-        style: AppText.label.copyWith(color: color, fontWeight: FontWeight.w700),
+        style: AppText.label.copyWith(
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }

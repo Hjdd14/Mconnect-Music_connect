@@ -49,22 +49,25 @@ void main() {
       },
     );
 
-    test('the played sweep starts inside a real YRC line (absolute chunks)', () {
-      // 真机回归：YRC 分片若被误当相对时间再加一次行首，整个字时间轴会翻倍，
-      // playedFraction 永远是 0，悬浮歌词只剩底色。
-      const sample = '[8810,1730](8810,300,0)起(9110,280,0)来(9390,1150,0)！\n';
-      final document = LyricsDocument.parse(sample, LyricsFormat.yrc);
-      final line = document.lines.single;
-      expect(line.words, hasLength(3));
-      expect(line.words!.first.start, const Duration(milliseconds: 8810));
+    test(
+      'the played sweep starts inside a real YRC line (absolute chunks)',
+      () {
+        // 真机回归：YRC 分片若被误当相对时间再加一次行首，整个字时间轴会翻倍，
+        // playedFraction 永远是 0，悬浮歌词只剩底色。
+        const sample = '[8810,1730](8810,300,0)起(9110,280,0)来(9390,1150,0)！\n';
+        final document = LyricsDocument.parse(sample, LyricsFormat.yrc);
+        final line = document.lines.single;
+        expect(line.words, hasLength(3));
+        expect(line.words!.first.start, const Duration(milliseconds: 8810));
 
-      final progress = playedFraction(
-        line,
-        const Duration(milliseconds: 9500),
-      );
-      expect(progress, greaterThan(0.1));
-      expect(progress, lessThan(1.0));
-    });
+        final progress = playedFraction(
+          line,
+          const Duration(milliseconds: 9500),
+        );
+        expect(progress, greaterThan(0.1));
+        expect(progress, lessThan(1.0));
+      },
+    );
 
     test('a chunk with an empty body is a gap, not a word', () {
       const withGap = '[0,900](0,300,0)前(300,300,0)(600,300,0)后';

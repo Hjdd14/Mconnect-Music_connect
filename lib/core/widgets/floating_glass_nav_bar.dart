@@ -275,49 +275,46 @@ class FloatingGlassNavBar extends StatelessWidget {
         // outline (reported 2026-12-12 with a screenshot). The package rim is
         // the only edge.
         child: GlassTabBar.bottom(
-            // The public constructors assert `selectedIndex` is in range; a stale
-            // index from a hot-reload or a shorter destination list would crash the
-            // whole shell, so clamp instead of trusting the caller.
-            selectedIndex: selectedIndex.clamp(0, destinations.length - 1),
-            onTabSelected: onDestinationSelected,
-            tabs: [
-              for (final destination in destinations)
-                GlassTab(
-                  icon: Icon(destination.icon),
-                  label: destination.label,
-                ),
-            ],
-            // 硬约束 (task-4 交付物 4): pass quality explicitly. Keeping the
-            // parameter null would let `resolveQuality` fall back to `premium` for
-            // this widget class, and an explicit value also has to clear the
-            // `GlassAdaptiveScope` ceiling — so pinning it here is deliberate.
-            //
-            // ⚠️ COUPLING — do not change these two to `GlassQuality.minimal`
-            // without updating the tests. At `standard` the package renders through
-            // `LightweightLiquidGlass`, which pushes a raw `BackdropFilterLayer`
-            // (not the `BackdropFilter` widget). At `minimal` it switches to
-            // `_FrostedFallback`, which DOES use a real `BackdropFilter` widget, so
-            // these two assertions would start failing:
-            //   - test/app_bottom_nav_bar_test.dart:80  (findsNothing)
-            //   - test/floating_glass_nav_bar_test.dart:311 (findsNothing)
-            // The failure would look like a nav-bar regression even though the
-            // cause is the quality enum, so the relationship is recorded here.
-            quality: GlassQuality.standard,
-            backgroundQuality: GlassQuality.standard,
-            barHeight: height,
-            barBorderRadius: radius,
-            iconSize: icon,
-            labelFontSize: labelFontSize,
-            horizontalPadding: innerPadding,
-            verticalPadding: 0,
-            spacing: innerPadding,
-            tabPadding: EdgeInsets.zero,
-            // The four localised labels are the destinations; a glow disc per tab
-            // adds colour noise the Miuix chrome does not use.
-            selectedIconColor: colorScheme.onSecondaryContainer,
-            unselectedIconColor: unselectedColor,
-            indicatorColor: colorScheme.secondaryContainer,
-          ),
+          // The public constructors assert `selectedIndex` is in range; a stale
+          // index from a hot-reload or a shorter destination list would crash the
+          // whole shell, so clamp instead of trusting the caller.
+          selectedIndex: selectedIndex.clamp(0, destinations.length - 1),
+          onTabSelected: onDestinationSelected,
+          tabs: [
+            for (final destination in destinations)
+              GlassTab(icon: Icon(destination.icon), label: destination.label),
+          ],
+          // 硬约束 (task-4 交付物 4): pass quality explicitly. Keeping the
+          // parameter null would let `resolveQuality` fall back to `premium` for
+          // this widget class, and an explicit value also has to clear the
+          // `GlassAdaptiveScope` ceiling — so pinning it here is deliberate.
+          //
+          // ⚠️ COUPLING — do not change these two to `GlassQuality.minimal`
+          // without updating the tests. At `standard` the package renders through
+          // `LightweightLiquidGlass`, which pushes a raw `BackdropFilterLayer`
+          // (not the `BackdropFilter` widget). At `minimal` it switches to
+          // `_FrostedFallback`, which DOES use a real `BackdropFilter` widget, so
+          // these two assertions would start failing:
+          //   - test/app_bottom_nav_bar_test.dart:80  (findsNothing)
+          //   - test/floating_glass_nav_bar_test.dart:311 (findsNothing)
+          // The failure would look like a nav-bar regression even though the
+          // cause is the quality enum, so the relationship is recorded here.
+          quality: GlassQuality.standard,
+          backgroundQuality: GlassQuality.standard,
+          barHeight: height,
+          barBorderRadius: radius,
+          iconSize: icon,
+          labelFontSize: labelFontSize,
+          horizontalPadding: innerPadding,
+          verticalPadding: 0,
+          spacing: innerPadding,
+          tabPadding: EdgeInsets.zero,
+          // The four localised labels are the destinations; a glow disc per tab
+          // adds colour noise the Miuix chrome does not use.
+          selectedIconColor: colorScheme.onSecondaryContainer,
+          unselectedIconColor: unselectedColor,
+          indicatorColor: colorScheme.secondaryContainer,
+        ),
       ),
     );
   }

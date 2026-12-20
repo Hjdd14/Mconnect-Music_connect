@@ -484,7 +484,9 @@ void main() {
     );
 
     await tester.enterText(
-      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      find.byKey(
+        const ValueKey<String>("lyrics-studio-duration-input-floating"),
+      ),
       "237",
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -506,7 +508,9 @@ void main() {
     );
 
     await tester.enterText(
-      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      find.byKey(
+        const ValueKey<String>("lyrics-studio-duration-input-floating"),
+      ),
       "9999",
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -514,7 +518,9 @@ void main() {
     expect(container.read(floatingLyricsProvider).animationDurationMs, 1000);
 
     await tester.enterText(
-      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      find.byKey(
+        const ValueKey<String>("lyrics-studio-duration-input-floating"),
+      ),
       "-5",
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -530,7 +536,9 @@ void main() {
     final before = container.read(floatingLyricsProvider).animationDurationMs;
 
     await tester.enterText(
-      find.byKey(const ValueKey<String>("lyrics-studio-duration-input-floating")),
+      find.byKey(
+        const ValueKey<String>("lyrics-studio-duration-input-floating"),
+      ),
       "abc",
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -567,7 +575,9 @@ void main() {
     );
 
     await tester.tap(
-      find.byKey(const ValueKey<String>("lyrics-studio-smart-duration-floating")),
+      find.byKey(
+        const ValueKey<String>("lyrics-studio-smart-duration-floating"),
+      ),
     );
     await tester.pumpAndSettle();
     expect(
@@ -580,7 +590,6 @@ void main() {
       reason: "两个表面各有各的开关，不能互相影响",
     );
   });
-
 }
 
 const String _reduceMotionHint = '当前已开启「减少动态效果」，动画选择不会生效';
@@ -651,5 +660,4 @@ class _MemoryTaskbarNotifier extends TaskbarLyricsNotifier {
 Future<void> _noopNativePreview(
   LyricsSurface surface,
   LyricsLineTransition animation,
-) async {
-}
+) async {}

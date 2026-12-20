@@ -246,7 +246,9 @@ class _PlayerDesktopPageState extends ConsumerState<PlayerDesktopPage> {
     });
     await ref
         .read(playerProvider.notifier)
-        .seek(Duration(milliseconds: (value * duration.inMilliseconds).round()));
+        .seek(
+          Duration(milliseconds: (value * duration.inMilliseconds).round()),
+        );
     if (!mounted) return;
     setState(() => _seeking = false);
   }

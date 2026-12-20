@@ -304,5 +304,4 @@ abstract class MusicPlatform {
   /// a different addressing scheme overrides it. Null means "cannot resolve",
   /// which the caller must render as an error rather than querying with a wrong id.
   Future<String?> resolveCommentTarget(String songId) async => songId;
-
 }

@@ -12,9 +12,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-          home: Scaffold(
-            body: DesktopCommandBar(path: '/library'),
-          ),
+          home: Scaffold(body: DesktopCommandBar(path: '/library')),
         ),
       ),
     );

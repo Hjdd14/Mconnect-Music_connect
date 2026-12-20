@@ -202,7 +202,10 @@ void main() {
     // Spannable) the cache claimed the spans were already there and the whole
     // line stayed in its base colour. Both views are re-painted on every anchor
     // and frame instead — one or two spans is not worth a cache that can lie.
-    final spanSweep = _kotlinFunctionBody(source, 'private inline fun applySpanSweep');
+    final spanSweep = _kotlinFunctionBody(
+      source,
+      'private inline fun applySpanSweep',
+    );
     // The sweep always repaints both views from the current progress; it must
     // never early-return on a cached (whole, step) snapshot. (That cache was
     // blamed for "only base colour", but the real cause was the YRC parser
@@ -259,7 +262,9 @@ void main() {
     final sweep = _kotlinFunctionBody(source, 'private fun applyProgressSpans');
     expect(
       sweep,
-      contains('applyProgressScroll(lyricScroller, lyricText, appliedProgress)'),
+      contains(
+        'applyProgressScroll(lyricScroller, lyricText, appliedProgress)',
+      ),
     );
     expect(
       sweep,
@@ -267,7 +272,10 @@ void main() {
         'applyProgressScroll(translationScroller, translationText, appliedProgress)',
       ),
     );
-    final scroll = _kotlinFunctionBody(source, 'private fun applyProgressScroll');
+    final scroll = _kotlinFunctionBody(
+      source,
+      'private fun applyProgressScroll',
+    );
     expect(scroll, contains('target.paint.measureText(content)'));
     expect(scroll, contains('.coerceAtLeast(0f)'));
     expect(scroll, contains('progress.coerceIn(0.0, 1.0) * overflow'));

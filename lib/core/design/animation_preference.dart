@@ -77,7 +77,10 @@ bool prefersReducedMotion(BuildContext context, {WidgetRef? ref}) {
 }
 
 /// Reads the preference without depending on a specific widget type.
-AnimationPreference readAnimationPreference(BuildContext context, WidgetRef? ref) {
+AnimationPreference readAnimationPreference(
+  BuildContext context,
+  WidgetRef? ref,
+) {
   if (ref != null) {
     try {
       return ref.read(animationPreferenceProvider);
@@ -86,8 +89,10 @@ AnimationPreference readAnimationPreference(BuildContext context, WidgetRef? ref
     }
   }
   try {
-    return ProviderScope.containerOf(context, listen: false)
-        .read(animationPreferenceProvider);
+    return ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(animationPreferenceProvider);
   } catch (_) {
     // No scope and no stored value: animate. A hard cut is the failure mode we
     // are explicitly avoiding, and the reduced path is still available in

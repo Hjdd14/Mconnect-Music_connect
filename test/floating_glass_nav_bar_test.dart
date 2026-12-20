@@ -550,7 +550,6 @@ void main() {
             'the bar keeps its one package-owned backdrop; a second one here '
             'would put three full-scene reads on the home screen',
       );
-
     });
 
     testWidgets('the glass bar takes no backdrop slot of its own', (

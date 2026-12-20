@@ -32,7 +32,9 @@ void main() {
 
   test('重建后不含任何属性段，且空 map 得到空串', () {
     final rebuilt = buildCookieHeader(
-      parseCookieHeader('MUSIC_U=x; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT'),
+      parseCookieHeader(
+        'MUSIC_U=x; Path=/; Expires=Wed, 21 Oct 2026 07:28:00 GMT',
+      ),
     );
     expect(rebuilt, 'MUSIC_U=x');
     expect(rebuilt.contains('Path'), isFalse);

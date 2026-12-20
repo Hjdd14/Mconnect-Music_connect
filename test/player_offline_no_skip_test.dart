@@ -23,8 +23,7 @@ class _UrlFailingPlatform extends FakeContentPlatform {
   Future<String> getSongUrl(
     String songId, {
     AudioLevel quality = AudioLevel.low,
-  }) async =>
-      throw NetworkException();
+  }) async => throw NetworkException();
 }
 
 void main() {

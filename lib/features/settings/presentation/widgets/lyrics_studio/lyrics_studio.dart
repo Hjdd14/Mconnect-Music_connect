@@ -230,9 +230,7 @@ class LyricsAnimationSection extends ConsumerWidget {
           subtitle: const Text('开启后所有行动画与窗口动画都变成硬切，只保留文字本身的变化'),
           value: reduceMotion,
           onChanged: (value) => isFloating
-              ? ref
-                    .read(floatingLyricsProvider.notifier)
-                    .setReduceMotion(value)
+              ? ref.read(floatingLyricsProvider.notifier).setReduceMotion(value)
               : ref.read(taskbarLyricsProvider.notifier).setReduceMotion(value),
         ),
         if (reduceMotion) _ReduceMotionNotice(surface: surface),
@@ -321,7 +319,6 @@ class LyricsAnimationSection extends ConsumerWidget {
   }
 }
 
-
 /// Explains the one state in which the animation pickers below do nothing.
 ///
 /// Without it the pickers look broken: the native side hard-cuts every
@@ -377,6 +374,7 @@ class _ReduceMotionNotice extends ConsumerWidget {
     );
   }
 }
+
 /// 动画时长：预设 chips + 自定义输入 + 智能时长开关。
 ///
 /// 三者的关系：
@@ -521,9 +519,7 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
           ),
           const SizedBox(height: 12),
           TextField(
-            key: ValueKey<String>(
-              'lyrics-studio-duration-input-$_surfaceKey',
-            ),
+            key: ValueKey<String>('lyrics-studio-duration-input-$_surfaceKey'),
             controller: _controller,
             focusNode: _focus,
             keyboardType: TextInputType.number,
@@ -544,9 +540,7 @@ class _DurationSectionState extends ConsumerState<_DurationSection> {
           ),
           const SizedBox(height: 8),
           SwitchListTile(
-            key: ValueKey<String>(
-              'lyrics-studio-smart-duration-$_surfaceKey',
-            ),
+            key: ValueKey<String>('lyrics-studio-smart-duration-$_surfaceKey'),
             contentPadding: EdgeInsets.zero,
             value: smart,
             onChanged: (value) => _setSmart(value),

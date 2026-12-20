@@ -90,6 +90,7 @@ class KugouApi {
     // 8 次都不到 39 位的概率约 5e-5；真碰上就左补 0，服务端只要求十进制串。
     return mid.padLeft(39, '0');
   }
+
   KugouPlaybackClient get clientMode => _clientMode;
   String get clientModeName =>
       _clientMode == KugouPlaybackClient.lite ? 'lite' : 'android';

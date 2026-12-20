@@ -15,7 +15,9 @@ typedef CommentKey = ({PlatformType platform, String songId});
 ///
 /// 60 s 首屏节流、300 ms 翻页节流、发送节流都靠它；测试 override 成可控时钟，
 /// 才能在不用 `await Future.delayed` 的前提下断言"第二次调用没有发请求"。
-final commentClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+final commentClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
 /// 进程内共享的 target id 缓存（LRU 512 + 同 key 单飞）。
 final commentTargetCacheProvider = Provider<CommentTargetCache>((ref) {
@@ -206,11 +208,7 @@ class CommentsNotifier extends StateNotifier<CommentsState> {
       }
       final target = await _targetFor(impl);
       if (target == null) throw const CommentTargetUnresolvedException();
-      final page = await impl.getComments(
-        target,
-        offset: 0,
-        limit: pageSize,
-      );
+      final page = await impl.getComments(target, offset: 0, limit: pageSize);
       if (!mounted) return;
       state = state.copyWith(
         hot: page.hot,

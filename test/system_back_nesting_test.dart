@@ -10,6 +10,7 @@ import 'package:mconnect/features/player/presentation/providers/player_provider.
 import 'package:mconnect/models/artist.dart';
 import 'package:mconnect/models/platform_type.dart';
 import 'package:mconnect/models/song.dart';
+
 import 'support/content_page_fakes.dart';
 
 const _song = Song(

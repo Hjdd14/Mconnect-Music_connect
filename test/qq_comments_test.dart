@@ -20,10 +20,7 @@ void main() {
     test('用真实 fcg_play_single_song 响应解析出 data[0].id', () async {
       final requests = <String>[];
       final api = QqApi(
-        dio: _jsonDio(
-          _fixture('qq_song_detail.json'),
-          requests: requests,
-        ),
+        dio: _jsonDio(_fixture('qq_song_detail.json'), requests: requests),
       );
 
       final id = await api.numericSongIdFor('001fsNdn1zuZnA');
@@ -88,7 +85,10 @@ void main() {
       expect(param['BizType'], 1);
       expect(param['WithHot'], 1);
       expect(bodies.single['req_0']['module'], QqEndpoints.moduleCommentRead);
-      expect(bodies.single['req_0']['method'], QqEndpoints.methodGetNewCommentList);
+      expect(
+        bodies.single['req_0']['method'],
+        QqEndpoints.methodGetNewCommentList,
+      );
     });
 
     test('数字 songid 原样下发，pageSize 默认 25', () async {
@@ -153,11 +153,7 @@ void main() {
       };
 
       expect(
-        () => QqApi.parseCommentRows(
-          silentFailure,
-          pageNum: 0,
-          pageSize: 25,
-        ),
+        () => QqApi.parseCommentRows(silentFailure, pageNum: 0, pageSize: 25),
         throwsA(
           isA<ApiException>().having(
             (e) => e.details,
@@ -175,10 +171,7 @@ void main() {
           'code': 0,
           'data': {
             'TotalCmNum': 0,
-            'CommentList': {
-              'Comments': <dynamic>[],
-              'ListType': 3,
-            },
+            'CommentList': {'Comments': <dynamic>[], 'ListType': 3},
             'CommentList2': {'Comments': <dynamic>[], 'ListType': 1},
           },
         },
@@ -211,10 +204,7 @@ void main() {
         }),
       );
 
-      await expectLater(
-        api.songComments('8136'),
-        throwsA(isA<ApiException>()),
-      );
+      await expectLater(api.songComments('8136'), throwsA(isA<ApiException>()));
     });
   });
 
@@ -226,16 +216,15 @@ void main() {
     });
 
     test('热门来自 CommentList2、最新来自 CommentList，两摞不串', () {
-      final rows = QqApi.parseCommentRows(
-        page0,
-        pageNum: 0,
-        pageSize: 25,
-      );
+      final rows = QqApi.parseCommentRows(page0, pageNum: 0, pageSize: 25);
 
       // 真实数据：最新 4 条（裁剪后）、热门 2 条，昵称与 CmId 完全不同。
       expect(rows.latest, hasLength(4));
       expect(rows.latest.first['Nick'], 'LJY');
-      expect(rows.latest.map((c) => c['CmId']), isNot(contains(rows.hot.first['CmId'])));
+      expect(
+        rows.latest.map((c) => c['CmId']),
+        isNot(contains(rows.hot.first['CmId'])),
+      );
 
       expect(rows.hot, hasLength(2));
       // 热门那条是 2 万赞的老评论，昵称带空格 —— 与最新列表第一条不是同一条。
@@ -249,11 +238,7 @@ void main() {
       final secondPage = Map<String, dynamic>.from(page0);
       // 故意让第二页响应也带上热门：服务端目前会给空数组，这里模拟最坏情况，
       // 断言解析层自己把它清掉，热门不会被拼进第二页。
-      final rows = QqApi.parseCommentRows(
-        secondPage,
-        pageNum: 1,
-        pageSize: 25,
-      );
+      final rows = QqApi.parseCommentRows(secondPage, pageNum: 1, pageSize: 25);
 
       expect(rows.hot, isEmpty);
       expect(rows.latest, isNotEmpty);
@@ -279,10 +264,7 @@ void main() {
       expect(reply['PubTime'], isA<int>());
       expect(reply['PubTime'], lessThan(10000000000));
       expect(reply['CmId'], isA<String>());
-      expect(
-        (reply['RepliedComments'] as List).first['Content'],
-        '这歌一般',
-      );
+      expect((reply['RepliedComments'] as List).first['Content'], '这歌一般');
     });
   });
 
@@ -343,10 +325,7 @@ void main() {
       expect(page.hot, hasLength(2));
       expect(page.hot.first.authorName, '趾 裥 冰 綡');
       // 两摞不串：热门第一条不在最新里。
-      expect(
-        page.latest.map((c) => c.id),
-        isNot(contains(page.hot.first.id)),
-      );
+      expect(page.latest.map((c) => c.id), isNot(contains(page.hot.first.id)));
       expect(page.total, 32549);
       expect(page.hasMore, isFalse);
       expect(page.isEmpty, isFalse);
@@ -357,10 +336,7 @@ void main() {
 
       // 秒当毫秒用会得到 1970-01-21；这一步专门钉住单位。
       expect(page.latest.first.createdAt.year, 2026);
-      expect(
-        page.latest.first.createdAt.isAfter(DateTime(2023)),
-        isTrue,
-      );
+      expect(page.latest.first.createdAt.isAfter(DateTime(2023)), isTrue);
     });
 
     test('http 头像统一升 https（Android 9+ 清文被禁会白图）', () async {
@@ -372,7 +348,10 @@ void main() {
         expect(avatar.startsWith('https://'), isTrue, reason: avatar);
       }
       // fixture 里第 2 条最新评论的头像就是 http://thirdqq.qlogo.cn。
-      expect(page.latest[1].authorAvatar, startsWith('https://thirdqq.qlogo.cn'));
+      expect(
+        page.latest[1].authorAvatar,
+        startsWith('https://thirdqq.qlogo.cn'),
+      );
     });
 
     test('回复关系落到 repliedToText/repliedToAuthor，赞数/我的赞分开', () async {
@@ -384,10 +363,7 @@ void main() {
       expect(reply.repliedToAuthor, '明天见');
       // IsPraised=0 → likedByMe false；PraiseNum 是别人的赞，不能反推。
       expect(reply.likedByMe, isFalse);
-      expect(
-        page.latest.every((c) => c.likedByMe == false),
-        isTrue,
-      );
+      expect(page.latest.every((c) => c.likedByMe == false), isTrue);
     });
 
     test('offset>0 时热门为空（首屏概念），且 PageNum 按 pageSize 换算', () async {
@@ -410,10 +386,7 @@ void main() {
     });
 
     test('resolveCommentTarget 覆写为 songmid → 数字 songid', () async {
-      expect(
-        await platform.resolveCommentTarget('001fsNdn1zuZnA'),
-        '8136',
-      );
+      expect(await platform.resolveCommentTarget('001fsNdn1zuZnA'), '8136');
     });
 
     test('supportsComments=true，未登录时 supportsCommentPosting=false', () {

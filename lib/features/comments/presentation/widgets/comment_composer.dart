@@ -150,8 +150,7 @@ class _CommentComposerState extends ConsumerState<CommentComposer> {
   }
 
   MusicPlatform? _platformOrNull() =>
-      ref.read(commentsProvider(_key).notifier).platform ??
-      _registryLookup();
+      ref.read(commentsProvider(_key).notifier).platform ?? _registryLookup();
 
   MusicPlatform? _registryLookup() {
     try {

@@ -4,10 +4,8 @@ import 'package:mconnect/core/motion/app_page_transition.dart';
 
 /// Contract: only the incoming page moves, it is always opaque.
 void main() {
-  Widget host(Widget child) => Directionality(
-    textDirection: TextDirection.ltr,
-    child: child,
-  );
+  Widget host(Widget child) =>
+      Directionality(textDirection: TextDirection.ltr, child: child);
 
   Widget build(double value, {required bool reduceMotion}) => host(
     buildAppPageTransition(

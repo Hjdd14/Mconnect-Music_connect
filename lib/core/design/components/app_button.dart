@@ -128,10 +128,7 @@ class _AppButtonState extends State<AppButton> {
         borderRadius: radius,
         border: colors.borderWidth == 0
             ? null
-            : Border.all(
-                color: colors.border,
-                width: colors.borderWidth,
-              ),
+            : Border.all(color: colors.border, width: colors.borderWidth),
         boxShadow: _focused
             ? <BoxShadow>[
                 BoxShadow(

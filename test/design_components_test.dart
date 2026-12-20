@@ -55,60 +55,66 @@ void main() {
   }
 
   group('AppSurface', () {
-    testWidgets('flat draws an opaque hairline plate, glass a translucent rimmed '
-        'layer', (tester) async {
-      await tester.pumpWidget(
-        host(DesignStyle.flat, const AppSurface(child: Text('flat'))),
-      );
-      expect(find.byKey(AppSurface.flatDecorationKey), findsOneWidget);
-      expect(find.byType(GlassSurface), findsNothing);
+    testWidgets(
+      'flat draws an opaque hairline plate, glass a translucent rimmed '
+      'layer',
+      (tester) async {
+        await tester.pumpWidget(
+          host(DesignStyle.flat, const AppSurface(child: Text('flat'))),
+        );
+        expect(find.byKey(AppSurface.flatDecorationKey), findsOneWidget);
+        expect(find.byType(GlassSurface), findsNothing);
 
-      final flatPlate = tester.widget<Container>(
-        find.byKey(AppSurface.flatDecorationKey),
-      );
-      final flatDecoration = flatPlate.decoration! as BoxDecoration;
-      expect(
-        flatDecoration.color!.a,
-        1.0,
-        reason: 'flat surfaces must stay opaque, otherwise the wallpaper shows '
-            'through a plate that is pretending to be a card',
-      );
-      expect(flatDecoration.border, isNotNull);
-      final flatRadius =
-          (flatDecoration.borderRadius! as BorderRadius).topLeft.x;
-      expect(flatRadius, flatTokens.cardRadius);
+        final flatPlate = tester.widget<Container>(
+          find.byKey(AppSurface.flatDecorationKey),
+        );
+        final flatDecoration = flatPlate.decoration! as BoxDecoration;
+        expect(
+          flatDecoration.color!.a,
+          1.0,
+          reason:
+              'flat surfaces must stay opaque, otherwise the wallpaper shows '
+              'through a plate that is pretending to be a card',
+        );
+        expect(flatDecoration.border, isNotNull);
+        final flatRadius =
+            (flatDecoration.borderRadius! as BorderRadius).topLeft.x;
+        expect(flatRadius, flatTokens.cardRadius);
 
-      await tester.pumpWidget(
-        host(DesignStyle.glass, const AppSurface(child: Text('glass'))),
-      );
-      expect(
-        find.byKey(AppSurface.flatDecorationKey),
-        findsNothing,
-        reason: 'glass must go through GlassSurface; a hand-decorated plane '
-            'would bypass the backdrop budget',
-      );
-      expect(find.byType(GlassSurface), findsOneWidget);
+        await tester.pumpWidget(
+          host(DesignStyle.glass, const AppSurface(child: Text('glass'))),
+        );
+        expect(
+          find.byKey(AppSurface.flatDecorationKey),
+          findsNothing,
+          reason:
+              'glass must go through GlassSurface; a hand-decorated plane '
+              'would bypass the backdrop budget',
+        );
+        expect(find.byType(GlassSurface), findsOneWidget);
 
-      final glassSurface = tester.widget<GlassSurface>(
-        find.byType(GlassSurface),
-      );
-      final glassRadius =
-          (glassSurface.borderRadius as BorderRadius).topLeft.x;
-      expect(glassRadius, glassTokens.cardRadius);
-      expect(
-        glassRadius,
-        greaterThan(flatRadius),
-        reason: 'the glass style is the larger shape language',
-      );
-      expect(
-        glassSurface.tint!.a,
-        lessThan(1.0),
-        reason: 'the glass tint must be translucent',
-      );
-    });
+        final glassSurface = tester.widget<GlassSurface>(
+          find.byType(GlassSurface),
+        );
+        final glassRadius =
+            (glassSurface.borderRadius as BorderRadius).topLeft.x;
+        expect(glassRadius, glassTokens.cardRadius);
+        expect(
+          glassRadius,
+          greaterThan(flatRadius),
+          reason: 'the glass style is the larger shape language',
+        );
+        expect(
+          glassSurface.tint!.a,
+          lessThan(1.0),
+          reason: 'the glass tint must be translucent',
+        );
+      },
+    );
 
-    testWidgets('the three roles resolve different radii and fills',
-        (tester) async {
+    testWidgets('the three roles resolve different radii and fills', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           DesignStyle.flat,
@@ -166,7 +172,9 @@ void main() {
   });
 
   group('glass budget', () {
-    testWidgets('three glass surfaces mount only two backdrops', (tester) async {
+    testWidgets('three glass surfaces mount only two backdrops', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           DesignStyle.glass,
@@ -238,10 +246,7 @@ void main() {
   group('AppButton', () {
     testWidgets('is 44 dp tall inside a 48 dp hit target', (tester) async {
       await tester.pumpWidget(
-        host(
-          DesignStyle.flat,
-          AppButton(label: '播放全部', onPressed: () {}),
-        ),
+        host(DesignStyle.flat, AppButton(label: '播放全部', onPressed: () {})),
       );
 
       expect(AppButton.visualHeight, 44);
@@ -252,20 +257,15 @@ void main() {
       expect(inkWell.onTap, isNotNull);
     });
 
-    testWidgets('a disabled button keeps its size and drops the tap handler',
-        (tester) async {
+    testWidgets('a disabled button keeps its size and drops the tap handler', (
+      tester,
+    ) async {
       await tester.pumpWidget(
-        host(
-          DesignStyle.flat,
-          AppButton(label: '禁用', onPressed: null),
-        ),
+        host(DesignStyle.flat, AppButton(label: '禁用', onPressed: null)),
       );
 
       expect(tester.getSize(find.byType(AppButton)).height, 48);
-      expect(
-        tester.widget<InkWell>(find.byType(InkWell)).onTap,
-        isNull,
-      );
+      expect(tester.widget<InkWell>(find.byType(InkWell)).onTap, isNull);
     });
   });
 
@@ -310,10 +310,7 @@ void main() {
             .first,
       );
       final decoration = pill.decoration! as BoxDecoration;
-      expect(
-        (decoration.border! as Border).top.color,
-        glassTokens.glassRim,
-      );
+      expect((decoration.border! as Border).top.color, glassTokens.glassRim);
     });
 
     testWidgets('badge is a non-interactive capsule', (tester) async {
@@ -330,47 +327,53 @@ void main() {
   });
 
   group('menu', () {
-    testWidgets('opens with the shared item metrics and returns the chosen value',
-        (tester) async {
-      String? chosen;
-      await tester.pumpWidget(
-        host(
-          DesignStyle.flat,
-          Builder(
-            builder: (context) => AppButton(
-              label: '更多',
-              onPressed: () async {
-                chosen = await showAppMenu<String>(
-                  context,
-                  items: const [
-                    AppMenuItem(value: 'play', label: '下一首播放'),
-                    AppMenuItem(value: 'delete', label: '删除', destructive: true),
-                  ],
-                );
-              },
+    testWidgets(
+      'opens with the shared item metrics and returns the chosen value',
+      (tester) async {
+        String? chosen;
+        await tester.pumpWidget(
+          host(
+            DesignStyle.flat,
+            Builder(
+              builder: (context) => AppButton(
+                label: '更多',
+                onPressed: () async {
+                  chosen = await showAppMenu<String>(
+                    context,
+                    items: const [
+                      AppMenuItem(value: 'play', label: '下一首播放'),
+                      AppMenuItem(
+                        value: 'delete',
+                        label: '删除',
+                        destructive: true,
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.text('更多'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('更多'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('下一首播放'), findsOneWidget);
-      final item = tester.widget<PopupMenuItem<String>>(
-        find.ancestor(
-          of: find.text('下一首播放'),
-          matching: find.byType(PopupMenuItem<String>),
-        ),
-      );
-      expect(item.height, AppMenu.itemHeight);
+        expect(find.text('下一首播放'), findsOneWidget);
+        final item = tester.widget<PopupMenuItem<String>>(
+          find.ancestor(
+            of: find.text('下一首播放'),
+            matching: find.byType(PopupMenuItem<String>),
+          ),
+        );
+        expect(item.height, AppMenu.itemHeight);
 
-      await tester.tap(find.text('下一首播放'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('下一首播放'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('下一首播放'), findsNothing);
-      expect(chosen, 'play');
-    });
+        expect(find.text('下一首播放'), findsNothing);
+        expect(chosen, 'play');
+      },
+    );
   });
 
   group('dialog', () {
@@ -405,10 +408,7 @@ void main() {
       expect(find.text('将停止播放并移除队列里的全部歌曲。'), findsOneWidget);
 
       await tester.tap(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.text('清空'),
-        ),
+        find.descendant(of: find.byType(Dialog), matching: find.text('清空')),
       );
       await tester.pumpAndSettle();
 
@@ -418,8 +418,9 @@ void main() {
   });
 
   group('sheet', () {
-    testWidgets('opens on the root navigator and dismisses on barrier tap',
-        (tester) async {
+    testWidgets('opens on the root navigator and dismisses on barrier tap', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           DesignStyle.glass,
@@ -452,8 +453,9 @@ void main() {
   });
 
   group('search field', () {
-    testWidgets('is 48 dp tall and clears through the controller + onChanged',
-        (tester) async {
+    testWidgets('is 48 dp tall and clears through the controller + onChanged', (
+      tester,
+    ) async {
       final controller = TextEditingController();
       addTearDown(controller.dispose);
       final changes = <String>[];
@@ -488,8 +490,9 @@ void main() {
   });
 
   group('skeleton / notice', () {
-    testWidgets('the skeleton list is one shimmer over token plates',
-        (tester) async {
+    testWidgets('the skeleton list is one shimmer over token plates', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           DesignStyle.glass,
@@ -506,10 +509,7 @@ void main() {
       await tester.pumpWidget(
         host(
           DesignStyle.flat,
-          AppNotice.error(
-            message: '网易云榜单加载失败',
-            onRetry: () {},
-          ),
+          AppNotice.error(message: '网易云榜单加载失败', onRetry: () {}),
         ),
       );
 

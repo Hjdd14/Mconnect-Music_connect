@@ -649,57 +649,63 @@ void main() {
     expect(find.text('网易云音乐'), findsNothing);
   });
 
-  testWidgets('billboard puts the current line in a rounded capsule with time', (
-    tester,
-  ) async {
-    final notifier = _LyricsTestPlayerNotifier();
-    const document = LyricsDocument(
-      lines: [
-        LyricsLine(
-          timestamp: Duration(seconds: 5),
-          text: 'Hello',
-          translation: '你好',
-        ),
-        LyricsLine(timestamp: Duration(seconds: 12), text: 'Next'),
-      ],
-      format: LyricsFormat.lrc,
-    );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          playerProvider.overrideWith((ref) => notifier),
-          lyricsProvider.overrideWith((ref) async => document),
+  testWidgets(
+    'billboard puts the current line in a rounded capsule with time',
+    (tester) async {
+      final notifier = _LyricsTestPlayerNotifier();
+      const document = LyricsDocument(
+        lines: [
+          LyricsLine(
+            timestamp: Duration(seconds: 5),
+            text: 'Hello',
+            translation: '你好',
+          ),
+          LyricsLine(timestamp: Duration(seconds: 12), text: 'Next'),
         ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: SizedBox(height: 500, child: LyricsDisplay(billboard: true)),
+        format: LyricsFormat.lrc,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playerProvider.overrideWith((ref) => notifier),
+            lyricsProvider.overrideWith((ref) async => document),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                height: 500,
+                child: LyricsDisplay(billboard: true),
+              ),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    notifier.setProgress(const Duration(seconds: 6));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+      notifier.setProgress(const Duration(seconds: 6));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
 
-    expect(find.text('00:05'), findsOneWidget);
-    expect(find.text('你好', findRichText: true), findsOneWidget);
+      expect(find.text('00:05'), findsOneWidget);
+      expect(find.text('你好', findRichText: true), findsOneWidget);
 
-    final lineElement = tester.element(find.text('Hello', findRichText: true));
-    AnimatedContainer? capsule;
-    lineElement.visitAncestorElements((element) {
-      if (element.widget is AnimatedContainer) {
-        capsule = element.widget as AnimatedContainer;
-        return false;
-      }
-      return true;
-    });
-    expect(capsule, isNotNull);
-    final decoration = capsule!.decoration as BoxDecoration;
-    expect(decoration.borderRadius, BorderRadius.circular(16));
-    expect(decoration.color, isNotNull);
-  });
+      final lineElement = tester.element(
+        find.text('Hello', findRichText: true),
+      );
+      AnimatedContainer? capsule;
+      lineElement.visitAncestorElements((element) {
+        if (element.widget is AnimatedContainer) {
+          capsule = element.widget as AnimatedContainer;
+          return false;
+        }
+        return true;
+      });
+      expect(capsule, isNotNull);
+      final decoration = capsule!.decoration as BoxDecoration;
+      expect(decoration.borderRadius, BorderRadius.circular(16));
+      expect(decoration.color, isNotNull);
+    },
+  );
 }
 
 const _song = Song(

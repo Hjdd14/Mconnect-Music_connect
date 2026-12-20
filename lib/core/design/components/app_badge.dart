@@ -54,10 +54,22 @@ class AppBadge extends StatelessWidget {
     final tokens = DesignTokens.of(context);
 
     final (base, foreground) = switch (tone) {
-      AppBadgeTone.neutral => (scheme.surfaceContainerHighest, scheme.onSurfaceVariant),
-      AppBadgeTone.accent => (scheme.primaryContainer, scheme.onPrimaryContainer),
-      AppBadgeTone.success => (scheme.tertiaryContainer, scheme.onTertiaryContainer),
-      AppBadgeTone.warning => (scheme.secondaryContainer, scheme.onSecondaryContainer),
+      AppBadgeTone.neutral => (
+        scheme.surfaceContainerHighest,
+        scheme.onSurfaceVariant,
+      ),
+      AppBadgeTone.accent => (
+        scheme.primaryContainer,
+        scheme.onPrimaryContainer,
+      ),
+      AppBadgeTone.success => (
+        scheme.tertiaryContainer,
+        scheme.onTertiaryContainer,
+      ),
+      AppBadgeTone.warning => (
+        scheme.secondaryContainer,
+        scheme.onSecondaryContainer,
+      ),
       AppBadgeTone.danger => (scheme.errorContainer, scheme.onErrorContainer),
     };
     final background = base.withValues(alpha: tokens.glass ? 0.55 : 0.95);

@@ -135,7 +135,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     setState(() => _showLyrics = !_showLyrics);
   }
 
-
   /// Vertical space left for the slider + transport row when the lyrics view is
   /// open. The title/artist/quality block is hidden in that mode (as on NetEase
   /// Cloud Music), so the lyrics can use almost the whole body.
@@ -397,10 +396,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   // reflowed the whole transport row — the "jumps down then
                   // settles" glitch. With a constant slot the controls below
                   // never move, during the animation or after it.
-                  final middleHeight = (constraints.maxHeight -
-                          _lyricsModeReserve)
-                      .clamp(artworkSize + 8, constraints.maxHeight)
-                      .toDouble();
+                  final middleHeight =
+                      (constraints.maxHeight - _lyricsModeReserve)
+                          .clamp(artworkSize + 8, constraints.maxHeight)
+                          .toDouble();
                   // The artwork branch also carries the title / artist / quality
                   // block, so its square is sized to leave room for them inside
                   // the fixed slot.
@@ -418,409 +417,438 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 32),
                           child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const SizedBox(height: 12),
-                            // Album art or Lyrics with crossfade. Both branches
-                            // live in the same fixed-height slot; the title /
-                            // artist / quality block moved INTO the artwork
-                            // branch so it fades with the artwork instead of
-                            // being inserted into the column on toggle.
-                            SizedBox(
-                              height: middleHeight,
-                              width: double.infinity,
-                              child: GestureDetector(
-                                key: const ValueKey('player_middle_toggle'),
-                                behavior: HitTestBehavior.opaque,
-                                onTap: _toggleLyrics,
-                                child: AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 300),
-                                  child: _showLyrics
-                                      ? SizedBox(
-                                          key: const ValueKey(
-                                            'player_lyrics_panel',
-                                          ),
-                                          height: middleHeight,
-                                          width: double.infinity,
-                                          child: Stack(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const SizedBox(height: 12),
+                              // Album art or Lyrics with crossfade. Both branches
+                              // live in the same fixed-height slot; the title /
+                              // artist / quality block moved INTO the artwork
+                              // branch so it fades with the artwork instead of
+                              // being inserted into the column on toggle.
+                              SizedBox(
+                                height: middleHeight,
+                                width: double.infinity,
+                                child: GestureDetector(
+                                  key: const ValueKey('player_middle_toggle'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _toggleLyrics,
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 300),
+                                    child: _showLyrics
+                                        ? SizedBox(
+                                            key: const ValueKey(
+                                              'player_lyrics_panel',
+                                            ),
+                                            height: middleHeight,
+                                            width: double.infinity,
+                                            child: Stack(
+                                              children: [
+                                                const Positioned.fill(
+                                                  child: LyricsDisplay(
+                                                    billboard: true,
+                                                  ),
+                                                ),
+                                                const Positioned(
+                                                  left: 0,
+                                                  bottom: 0,
+                                                  child:
+                                                      _PlayerTranslationToggle(),
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        : Column(
+                                            key: const ValueKey(
+                                              'player_artwork_mode',
+                                            ),
+                                            mainAxisSize: MainAxisSize.min,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
                                             children: [
-                                              const Positioned.fill(
-                                                child: LyricsDisplay(
-                                                  billboard: true,
+                                              SizedBox(
+                                                key: const ValueKey(
+                                                  'player_artwork_panel',
                                                 ),
-                                              ),
-                                              const Positioned(
-                                                left: 0,
-                                                bottom: 0,
-                                                child: _PlayerTranslationToggle(),
-                                              ),
-                                            ],
-                                          ),
-                                        )
-                                      : Column(
-                                          key: const ValueKey(
-                                            'player_artwork_mode',
-                                          ),
-                                          mainAxisSize: MainAxisSize.min,
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            SizedBox(
-                                              key: const ValueKey(
-                                                'player_artwork_panel',
-                                              ),
-                                              width: artworkSlotSize,
-                                              height: artworkSlotSize,
-                                              child: ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                                child: song.coverUrl != null
-                                                    ? CachedNetworkImage(
-                                                        imageUrl: song.coverUrl!,
-                                                        width: artworkSlotSize,
-                                                        height: artworkSlotSize,
-                                                        memCacheWidth:
-                                                            (artworkSlotSize * 2)
-                                                                .round(),
-                                                        fit: BoxFit.cover,
-                                                        placeholder: (_, _) =>
-                                                            Container(
-                                                              width:
-                                                                  artworkSlotSize,
-                                                              height:
-                                                                  artworkSlotSize,
-                                                              color: AppColors.placeholder(
-                                                                context,
-                                                              ),
-                                                              child: const Icon(
-                                                                Icons.music_note,
-                                                                size: 80,
-                                                              ),
-                                                            ),
-                                                        errorWidget: (_, _, _) =>
-                                                            Container(
-                                                              width:
-                                                                  artworkSlotSize,
-                                                              height:
-                                                                  artworkSlotSize,
-                                                              color: AppColors.placeholder(
-                                                                context,
-                                                              ),
-                                                              child: const Icon(
-                                                                Icons.music_note,
-                                                                size: 80,
-                                                              ),
-                                                            ),
-                                                      )
-                                                    : Container(
-                                                        width: artworkSlotSize,
-                                                        height: artworkSlotSize,
-                                                        color: AppColors.placeholder(
-                                                          context,
-                                                        ),
-                                                        child: Icon(
-                                                          Icons.music_note,
-                                                          size: 80,
-                                                          color: Theme.of(context)
-                                                              .colorScheme
-                                                              .outline,
-                                                        ),
-                                                      ),
-                                              ),
-                                            ),
-                                            const SizedBox(height: 20),
-                                            AnimatedSwitcher(
-                                              duration: const Duration(
-                                                milliseconds: 300,
-                                              ),
-                                              child: Text(
-                                                song.name,
-                                                key: ValueKey(song.id),
-                                                style: const TextStyle(
-                                                  fontSize: 20,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                                textAlign: TextAlign.center,
-                                                maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            AnimatedSwitcher(
-                                              duration: const Duration(
-                                                milliseconds: 300,
-                                              ),
-                                              child: Text(
-                                                song.artistNames,
-                                                key: ValueKey(
-                                                  '${song.id}_artist',
-                                                ),
-                                                style: TextStyle(
-                                                  fontSize: 14,
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .outline,
-                                                ),
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
-                                            if (sourcePlatform != null &&
-                                                sourcePlatform !=
-                                                    song.platform) ...[
-                                              const SizedBox(height: 6),
-                                              _SourceBadge(
-                                                platform: sourcePlatform,
-                                              ),
-                                            ],
-                                            const SizedBox(height: 10),
-                                            // Quality badge
-                                            GestureDetector(
-                                              onTap: () =>
-                                                  showQualitySheet(context),
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 4,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .primaryContainer
-                                                      .withValues(alpha: 0.5),
+                                                width: artworkSlotSize,
+                                                height: artworkSlotSize,
+                                                child: ClipRRect(
                                                   borderRadius:
                                                       BorderRadius.circular(12),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Icon(
-                                                      Icons.equalizer,
-                                                      size: 14,
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .primary,
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    Text(
-                                                      currentQuality
-                                                          .displayNameFor(
-                                                            song.platform,
+                                                  child: song.coverUrl != null
+                                                      ? CachedNetworkImage(
+                                                          imageUrl:
+                                                              song.coverUrl!,
+                                                          width:
+                                                              artworkSlotSize,
+                                                          height:
+                                                              artworkSlotSize,
+                                                          memCacheWidth:
+                                                              (artworkSlotSize *
+                                                                      2)
+                                                                  .round(),
+                                                          fit: BoxFit.cover,
+                                                          placeholder: (_, _) => Container(
+                                                            width:
+                                                                artworkSlotSize,
+                                                            height:
+                                                                artworkSlotSize,
+                                                            color:
+                                                                AppColors.placeholder(
+                                                                  context,
+                                                                ),
+                                                            child: const Icon(
+                                                              Icons.music_note,
+                                                              size: 80,
+                                                            ),
                                                           ),
-                                                      style: TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w600,
+                                                          errorWidget: (_, _, _) => Container(
+                                                            width:
+                                                                artworkSlotSize,
+                                                            height:
+                                                                artworkSlotSize,
+                                                            color:
+                                                                AppColors.placeholder(
+                                                                  context,
+                                                                ),
+                                                            child: const Icon(
+                                                              Icons.music_note,
+                                                              size: 80,
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : Container(
+                                                          width:
+                                                              artworkSlotSize,
+                                                          height:
+                                                              artworkSlotSize,
+                                                          color:
+                                                              AppColors.placeholder(
+                                                                context,
+                                                              ),
+                                                          child: Icon(
+                                                            Icons.music_note,
+                                                            size: 80,
+                                                            color:
+                                                                Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .colorScheme
+                                                                    .outline,
+                                                          ),
+                                                        ),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 20),
+                                              AnimatedSwitcher(
+                                                duration: const Duration(
+                                                  milliseconds: 300,
+                                                ),
+                                                child: Text(
+                                                  song.name,
+                                                  key: ValueKey(song.id),
+                                                  style: const TextStyle(
+                                                    fontSize: 20,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                  textAlign: TextAlign.center,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              AnimatedSwitcher(
+                                                duration: const Duration(
+                                                  milliseconds: 300,
+                                                ),
+                                                child: Text(
+                                                  song.artistNames,
+                                                  key: ValueKey(
+                                                    '${song.id}_artist',
+                                                  ),
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .outline,
+                                                  ),
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                              if (sourcePlatform != null &&
+                                                  sourcePlatform !=
+                                                      song.platform) ...[
+                                                const SizedBox(height: 6),
+                                                _SourceBadge(
+                                                  platform: sourcePlatform,
+                                                ),
+                                              ],
+                                              const SizedBox(height: 10),
+                                              // Quality badge
+                                              GestureDetector(
+                                                onTap: () =>
+                                                    showQualitySheet(context),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 4,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .primaryContainer
+                                                        .withValues(alpha: 0.5),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          12,
+                                                        ),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        Icons.equalizer,
+                                                        size: 14,
                                                         color: Theme.of(context)
                                                             .colorScheme
                                                             .primary,
                                                       ),
-                                                    ),
-                                                    const SizedBox(width: 2),
-                                                    Icon(
-                                                      Icons.keyboard_arrow_down,
-                                                      size: 14,
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .primary,
-                                                    ),
-                                                  ],
+                                                      const SizedBox(width: 4),
+                                                      Text(
+                                                        currentQuality
+                                                            .displayNameFor(
+                                                              song.platform,
+                                                            ),
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: Theme.of(
+                                                            context,
+                                                          ).colorScheme.primary,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 2),
+                                                      Icon(
+                                                        Icons
+                                                            .keyboard_arrow_down,
+                                                        size: 14,
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .primary,
+                                                      ),
+                                                    ],
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                          ],
-                                        ),
+                                            ],
+                                          ),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 20),
-                            // Progress bar. `AppSlider` is the shared skin
-                            // (48 dp row, 4 dp track, token colours); the callbacks
-                            // and the `duration == 0 -> max 1` guard are unchanged.
-                            AppSlider(
-                              value: duration.inMilliseconds > 0
-                                  ? position.inMilliseconds.toDouble().clamp(
-                                      0,
-                                      duration.inMilliseconds.toDouble(),
-                                    )
-                                  : 0,
-                              max: duration.inMilliseconds > 0
-                                  ? duration.inMilliseconds.toDouble()
-                                  : 1,
-                              onChangeStart: (_) {
-                                setState(() => _isSeeking = true);
-                              },
-                              onChanged: (v) {
-                                setState(() {
-                                  _position = Duration(milliseconds: v.toInt());
-                                });
-                              },
-                              onChangeEnd: (v) {
-                                final target = Duration(
-                                  milliseconds: v.toInt(),
-                                );
-                                setState(() {
-                                  _isSeeking = false;
-                                  _position = target;
-                                });
-                                unawaited(notifier.seek(target));
-                              },
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
+                              const SizedBox(height: 20),
+                              // Progress bar. `AppSlider` is the shared skin
+                              // (48 dp row, 4 dp track, token colours); the callbacks
+                              // and the `duration == 0 -> max 1` guard are unchanged.
+                              AppSlider(
+                                value: duration.inMilliseconds > 0
+                                    ? position.inMilliseconds.toDouble().clamp(
+                                        0,
+                                        duration.inMilliseconds.toDouble(),
+                                      )
+                                    : 0,
+                                max: duration.inMilliseconds > 0
+                                    ? duration.inMilliseconds.toDouble()
+                                    : 1,
+                                onChangeStart: (_) {
+                                  setState(() => _isSeeking = true);
+                                },
+                                onChanged: (v) {
+                                  setState(() {
+                                    _position = Duration(
+                                      milliseconds: v.toInt(),
+                                    );
+                                  });
+                                },
+                                onChangeEnd: (v) {
+                                  final target = Duration(
+                                    milliseconds: v.toInt(),
+                                  );
+                                  setState(() {
+                                    _isSeeking = false;
+                                    _position = target;
+                                  });
+                                  unawaited(notifier.seek(target));
+                                },
                               ),
-                              child: Row(
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      _formatDuration(position),
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    Text(
+                                      _formatDuration(duration),
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              // Controls
+                              Row(
                                 mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                                    MainAxisAlignment.spaceEvenly,
                                 children: [
-                                  Text(
-                                    _formatDuration(position),
-                                    style: const TextStyle(fontSize: 12),
+                                  IconButton(
+                                    // Icon-only controls carry a `tooltip`: it is
+                                    // the screen reader's label as well as the
+                                    // desktop hover hint, and the transport row
+                                    // previously exposed none of them.
+                                    tooltip: context.l10n.playerShuffle,
+                                    icon: Icon(
+                                      Icons.shuffle,
+                                      size: 22,
+                                      color: isShuffle
+                                          ? Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                          : Theme.of(context)
+                                                .colorScheme
+                                                .outline,
+                                    ),
+                                    onPressed: notifier.toggleShuffle,
                                   ),
-                                  Text(
-                                    _formatDuration(duration),
-                                    style: const TextStyle(fontSize: 12),
+                                  IconButton(
+                                    tooltip: context.l10n.playerPrevious,
+                                    icon: const Icon(
+                                      Icons.skip_previous,
+                                      size: 32,
+                                    ),
+                                    onPressed: () {
+                                      AppHaptics.tap(context);
+                                      notifier.skipToPrevious();
+                                    },
                                   ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            // Controls
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                              children: [
-                                IconButton(
-                                  // Icon-only controls carry a `tooltip`: it is
-                                  // the screen reader's label as well as the
-                                  // desktop hover hint, and the transport row
-                                  // previously exposed none of them.
-                                  tooltip: context.l10n.playerShuffle,
-                                  icon: Icon(
-                                    Icons.shuffle,
-                                    size: 22,
-                                    color: isShuffle
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(context).colorScheme.outline,
-                                  ),
-                                  onPressed: notifier.toggleShuffle,
-                                ),
-                                IconButton(
-                                  tooltip: context.l10n.playerPrevious,
-                                  icon: const Icon(
-                                    Icons.skip_previous,
-                                    size: 32,
-                                  ),
-                                  onPressed: () {
-                                    AppHaptics.tap(context);
-                                    notifier.skipToPrevious();
-                                  },
-                                ),
-                                AnimatedScale(
-                                  scale: isPlaying ? 1.0 : 0.9,
-                                  duration: const Duration(milliseconds: 200),
-                                  // The circular disc stays (it is the brand
-                                  // element). It used to be a bare
-                                  // `Container(shape: circle, color: primary)`
-                                  // around an IconButton, which meant the ink was
-                                  // painted on the page behind the disc and the
-                                  // press read as Material's default white splash.
-                                  // A `Material` with the same circle gives the ink
-                                  // a plane *on* the disc, and the overlay/focus
-                                  // colours now come from the tokens.
-                                  child: Material(
-                                    color: scheme.primary,
-                                    shape: const CircleBorder(),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: isTransitioning
-                                        ? const SizedBox(
-                                            width: 52,
-                                            height: 52,
-                                            child: Padding(
-                                              padding: EdgeInsets.all(14),
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2.5,
-                                                color: AppColors.onBrand,
+                                  AnimatedScale(
+                                    scale: isPlaying ? 1.0 : 0.9,
+                                    duration: const Duration(milliseconds: 200),
+                                    // The circular disc stays (it is the brand
+                                    // element). It used to be a bare
+                                    // `Container(shape: circle, color: primary)`
+                                    // around an IconButton, which meant the ink was
+                                    // painted on the page behind the disc and the
+                                    // press read as Material's default white splash.
+                                    // A `Material` with the same circle gives the ink
+                                    // a plane *on* the disc, and the overlay/focus
+                                    // colours now come from the tokens.
+                                    child: Material(
+                                      color: scheme.primary,
+                                      shape: const CircleBorder(),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: isTransitioning
+                                          ? const SizedBox(
+                                              width: 52,
+                                              height: 52,
+                                              child: Padding(
+                                                padding: EdgeInsets.all(14),
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2.5,
+                                                      color: AppColors.onBrand,
+                                                    ),
                                               ),
-                                            ),
-                                          )
-                                        : Tooltip(
-                                            message: isPlaying
-                                                ? context.l10n.playerPause
-                                                : context.l10n.playerPlay,
-                                            // Not an IconButton: its default
-                                            // padding/min-size differ from the
-                                            // 52 dp disc and the pause glyph
-                                            // was visibly off-centre. A fixed
-                                            // square + Center makes both icons
-                                            // concentric by construction.
-                                            child: InkWell(
-                                              customBorder:
-                                                  const CircleBorder(),
-                                              onTap: () {
-                                                AppHaptics.tap(context);
-                                                unawaited(notifier.togglePlay());
-                                              },
-                                              highlightColor:
-                                                  tokens.glass
-                                                  ? tokens.glassHighlight
-                                                  : scheme.onPrimary.withValues(
-                                                      alpha: _playOverlayAlpha,
+                                            )
+                                          : Tooltip(
+                                              message: isPlaying
+                                                  ? context.l10n.playerPause
+                                                  : context.l10n.playerPlay,
+                                              // Not an IconButton: its default
+                                              // padding/min-size differ from the
+                                              // 52 dp disc and the pause glyph
+                                              // was visibly off-centre. A fixed
+                                              // square + Center makes both icons
+                                              // concentric by construction.
+                                              child: InkWell(
+                                                customBorder:
+                                                    const CircleBorder(),
+                                                onTap: () {
+                                                  AppHaptics.tap(context);
+                                                  unawaited(
+                                                    notifier.togglePlay(),
+                                                  );
+                                                },
+                                                highlightColor: tokens.glass
+                                                    ? tokens.glassHighlight
+                                                    : scheme.onPrimary.withValues(
+                                                        alpha:
+                                                            _playOverlayAlpha,
+                                                      ),
+                                                splashColor: tokens.glass
+                                                    ? tokens.glassHighlight
+                                                    : scheme.onPrimary.withValues(
+                                                        alpha:
+                                                            _playOverlayAlpha,
+                                                      ),
+                                                focusColor: scheme.onPrimary
+                                                    .withValues(alpha: 0.18),
+                                                child: SizedBox.square(
+                                                  dimension: 52,
+                                                  child: Center(
+                                                    child: Icon(
+                                                      isPlaying
+                                                          ? Icons.pause
+                                                          : Icons.play_arrow,
+                                                      size: 36,
+                                                      color: scheme.onPrimary,
                                                     ),
-                                              splashColor: tokens.glass
-                                                  ? tokens.glassHighlight
-                                                  : scheme.onPrimary.withValues(
-                                                      alpha: _playOverlayAlpha,
-                                                    ),
-                                              focusColor: scheme.onPrimary
-                                                  .withValues(alpha: 0.18),
-                                              child: SizedBox.square(
-                                                dimension: 52,
-                                                child: Center(
-                                                  child: Icon(
-                                                    isPlaying
-                                                        ? Icons.pause
-                                                        : Icons.play_arrow,
-                                                    size: 36,
-                                                    color: scheme.onPrimary,
                                                   ),
                                                 ),
                                               ),
                                             ),
-                                          ),
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: context.l10n.playerNext,
-                                  icon: const Icon(Icons.skip_next, size: 32),
-                                  onPressed: () {
-                                    AppHaptics.tap(context);
-                                    notifier.skipToNext();
-                                  },
-                                ),
-                                IconButton(
-                                  tooltip: context.l10n.playerRepeat,
-                                  icon: Icon(
-                                    repeatMode == RepeatMode.one
-                                        ? Icons.repeat_one
-                                        : Icons.repeat,
-                                    size: 24,
-                                    color: repeatMode == RepeatMode.off
-                                        ? Theme.of(context).colorScheme.outline
-                                        : Theme.of(context).colorScheme.primary,
+                                  IconButton(
+                                    tooltip: context.l10n.playerNext,
+                                    icon: const Icon(Icons.skip_next, size: 32),
+                                    onPressed: () {
+                                      AppHaptics.tap(context);
+                                      notifier.skipToNext();
+                                    },
                                   ),
-                                  onPressed: notifier.cycleRepeatMode,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                          ],
+                                  IconButton(
+                                    tooltip: context.l10n.playerRepeat,
+                                    icon: Icon(
+                                      repeatMode == RepeatMode.one
+                                          ? Icons.repeat_one
+                                          : Icons.repeat,
+                                      size: 24,
+                                      color: repeatMode == RepeatMode.off
+                                          ? Theme.of(context)
+                                                .colorScheme
+                                                .outline
+                                          : Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                    ),
+                                    onPressed: notifier.cycleRepeatMode,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   );
                 },
               ),

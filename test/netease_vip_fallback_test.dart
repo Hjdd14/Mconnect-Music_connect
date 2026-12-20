@@ -69,11 +69,10 @@ void main() {
     final url = await platform.getSongUrl('42', quality: AudioLevel.low);
 
     expect(url, 'https://m701.example/full.mp3');
-    expect(
-      api.anonymousCalls,
-      [false, true],
-      reason: '必须先试登录态，失败后才用匿名；顺序错了就等于永远匿名',
-    );
+    expect(api.anonymousCalls, [
+      false,
+      true,
+    ], reason: '必须先试登录态，失败后才用匿名；顺序错了就等于永远匿名');
   });
 
   test('匿名也拿不到可用地址时，仍然报"需要会员"（不静默吞掉）', () async {
@@ -96,10 +95,6 @@ void main() {
       platform.getSongUrl('42', quality: AudioLevel.low),
       throwsA(isA<NoVipMembershipException>()),
     );
-    expect(
-      api.anonymousCalls,
-      [false],
-      reason: '本来就没登录，"换匿名"没有意义，只会让慢网下多一次往返',
-    );
+    expect(api.anonymousCalls, [false], reason: '本来就没登录，"换匿名"没有意义，只会让慢网下多一次往返');
   });
 }

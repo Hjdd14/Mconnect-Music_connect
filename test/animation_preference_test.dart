@@ -20,7 +20,10 @@ void main() {
   });
 
   testWidgets('full overrides the OS flag; reduced forces it', (tester) async {
-    Future<bool> probe(AnimationPreference preference, {required bool os}) async {
+    Future<bool> probe(
+      AnimationPreference preference, {
+      required bool os,
+    }) async {
       // A fresh container per probe: re-pumping the same ProviderScope reuses the
       // container (and the provider is already initialized), so the first
       // override would otherwise leak into every later case.

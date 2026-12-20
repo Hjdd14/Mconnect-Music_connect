@@ -74,8 +74,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
   late final TextEditingController _ownController;
   late final FocusNode _ownFocusNode;
 
-  TextEditingController get _controller =>
-      widget.controller ?? _ownController;
+  TextEditingController get _controller => widget.controller ?? _ownController;
 
   FocusNode get _focusNode => widget.focusNode ?? _ownFocusNode;
 
@@ -91,7 +90,9 @@ class _AppSearchFieldState extends State<AppSearchField> {
   void didUpdateWidget(AppSearchField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      (oldWidget.controller ?? _ownController).removeListener(_handleTextChanged);
+      (oldWidget.controller ?? _ownController).removeListener(
+        _handleTextChanged,
+      );
       _controller.addListener(_handleTextChanged);
     }
   }

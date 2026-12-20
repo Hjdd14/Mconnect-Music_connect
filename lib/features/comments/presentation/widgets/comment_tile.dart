@@ -218,9 +218,7 @@ class _CommentTileState extends State<CommentTile> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    comment.likedByMe
-                        ? Icons.favorite
-                        : Icons.favorite_border,
+                    comment.likedByMe ? Icons.favorite : Icons.favorite_border,
                     size: 14,
                     color: comment.likedByMe
                         ? theme.colorScheme.primary

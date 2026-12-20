@@ -95,9 +95,18 @@ void main() {
       await tester.pumpWidget(_pageApp(const SceneSongsResult()));
       await tester.pumpAndSettle();
 
-      expect(find.text(zhAppLocalizations.discoverySceneSignedOutTitle), findsOneWidget);
-      expect(find.text(zhAppLocalizations.discoverySceneSignedOutMessage), findsOneWidget);
-      expect(find.text(zhAppLocalizations.discoverySceneEmptyTitle), findsNothing);
+      expect(
+        find.text(zhAppLocalizations.discoverySceneSignedOutTitle),
+        findsOneWidget,
+      );
+      expect(
+        find.text(zhAppLocalizations.discoverySceneSignedOutMessage),
+        findsOneWidget,
+      );
+      expect(
+        find.text(zhAppLocalizations.discoverySceneEmptyTitle),
+        findsNothing,
+      );
       // 标题用的是场景文案，路由传对场景时用户看得见自己在哪。
       expect(find.text(_zhSceneLabel(listeningScenes.first)), findsOneWidget);
     });
@@ -112,8 +121,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(zhAppLocalizations.discoverySceneEmptyTitle), findsOneWidget);
-      expect(find.text(zhAppLocalizations.discoverySceneLoadFailedTitle), findsNothing);
+      expect(
+        find.text(zhAppLocalizations.discoverySceneEmptyTitle),
+        findsOneWidget,
+      );
+      expect(
+        find.text(zhAppLocalizations.discoverySceneLoadFailedTitle),
+        findsNothing,
+      );
       // 空态没有重试按钮（AsyncStateView 的契约：空心不提供 retry）。
       expect(find.byType(ElevatedButton), findsNothing);
     });
@@ -131,8 +146,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(zhAppLocalizations.discoverySceneLoadFailedTitle), findsOneWidget);
-      expect(find.text(zhAppLocalizations.discoverySceneEmptyTitle), findsNothing);
+      expect(
+        find.text(zhAppLocalizations.discoverySceneLoadFailedTitle),
+        findsOneWidget,
+      );
+      expect(
+        find.text(zhAppLocalizations.discoverySceneEmptyTitle),
+        findsNothing,
+      );
       expect(find.text('重试'), findsOneWidget);
     });
 
@@ -142,7 +163,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(zhAppLocalizations.discoverySceneLoadFailedTitle), findsOneWidget);
+      expect(
+        find.text(zhAppLocalizations.discoverySceneLoadFailedTitle),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   });

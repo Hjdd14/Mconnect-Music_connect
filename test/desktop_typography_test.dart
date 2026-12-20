@@ -101,7 +101,8 @@ void main() {
         expect(
           entry.value?.fontFamily,
           DesktopText.family,
-          reason: 'textTheme.${entry.key} 的 family 与 DesktopText 不一致（主题把常量覆盖回去了）',
+          reason:
+              'textTheme.${entry.key} 的 family 与 DesktopText 不一致（主题把常量覆盖回去了）',
         );
         expect(entry.value?.fontFamilyFallback, isNotEmpty);
       }
@@ -130,10 +131,16 @@ void main() {
       };
       expect(slots, hasLength(15));
       for (final entry in slots.entries) {
-        expect(entry.value?.fontFamily, DesktopText.family,
-            reason: 'textTheme.${entry.key} 不在统一字体栈上');
-        expect(entry.value?.fontFamilyFallback, isNotEmpty,
-            reason: 'textTheme.${entry.key} 缺 fontFamilyFallback');
+        expect(
+          entry.value?.fontFamily,
+          DesktopText.family,
+          reason: 'textTheme.${entry.key} 不在统一字体栈上',
+        );
+        expect(
+          entry.value?.fontFamilyFallback,
+          isNotEmpty,
+          reason: 'textTheme.${entry.key} 缺 fontFamilyFallback',
+        );
         expect(
           allowedWeights.contains(entry.value?.fontWeight?.value),
           isTrue,

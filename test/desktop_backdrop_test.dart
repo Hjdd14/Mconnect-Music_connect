@@ -82,26 +82,27 @@ void main() {
     // reporting `extended: true` on 2026-12-11 (frame extension caused stale
     // frames), but the contract stays so a future, verified implementation
     // does not need a second round of plumbing.
-    test('accepted material + visible material turns the shell translucent',
-        () async {
-      respondWith((call) async {
-        calls.add(call);
-        return <String, Object?>{'applied': true, 'extended': true};
-      });
+    test(
+      'accepted material + visible material turns the shell translucent',
+      () async {
+        respondWith((call) async {
+          calls.add(call);
+          return <String, Object?>{'applied': true, 'extended': true};
+        });
 
-      final applied = await applyDesktopBackdrop(
-        null,
-        dark: true,
-        service: service,
-      );
+        final applied = await applyDesktopBackdrop(
+          null,
+          dark: true,
+          service: service,
+        );
 
-      expect(applied, isTrue);
-      expect(service.lastBackdropExtended, isTrue);
-      expect(desktopBackdropActive.value, isTrue);
-    });
+        expect(applied, isTrue);
+        expect(service.lastBackdropExtended, isTrue);
+        expect(desktopBackdropActive.value, isTrue);
+      },
+    );
 
-    test('accepted material without a frame extension keeps the shell opaque',
-        () async {
+    test('accepted material without a frame extension keeps the shell opaque', () async {
       // The attribute alone only recolours the frame; a translucent shell over
       // an opaque client area would just look washed out.
       respondWith((call) async {
@@ -135,25 +136,27 @@ void main() {
       expect(desktopBackdropActive.value, isFalse);
     });
 
-    test('a DWM refusal (PlatformException) answers false and never throws',
-        () async {
-      respondWith((call) async {
-        calls.add(call);
-        throw PlatformException(
-          code: 'E_INVALIDARG',
-          message: 'Windows 10 has no DWMWA_SYSTEMBACKDROP_TYPE',
+    test(
+      'a DWM refusal (PlatformException) answers false and never throws',
+      () async {
+        respondWith((call) async {
+          calls.add(call);
+          throw PlatformException(
+            code: 'E_INVALIDARG',
+            message: 'Windows 10 has no DWMWA_SYSTEMBACKDROP_TYPE',
+          );
+        });
+
+        final applied = await applyDesktopBackdrop(
+          null,
+          dark: true,
+          service: service,
         );
-      });
 
-      final applied = await applyDesktopBackdrop(
-        null,
-        dark: true,
-        service: service,
-      );
-
-      expect(applied, isFalse);
-      expect(desktopBackdropActive.value, isFalse);
-    });
+        expect(applied, isFalse);
+        expect(desktopBackdropActive.value, isFalse);
+      },
+    );
 
     test('a missing native handler is a no-op', () async {
       respondWith(null);
@@ -210,10 +213,12 @@ void main() {
 
   group('DesktopBackdropMode wire words', () {
     test('match the values the runner maps onto DWMSBT_*', () {
-      expect(
-        DesktopBackdropMode.values.map((mode) => mode.wireName).toList(),
-        ['mica', 'acrylic', 'micaAlt', 'none'],
-      );
+      expect(DesktopBackdropMode.values.map((mode) => mode.wireName).toList(), [
+        'mica',
+        'acrylic',
+        'micaAlt',
+        'none',
+      ]);
     });
   });
 
@@ -221,10 +226,11 @@ void main() {
     test('without a backdrop every value stays the pre-Mica constant', () {
       expect(desktopAmbientSurfaceAlpha(backdropActive: false), 1.0);
       expect(desktopAmbientCoverOpacity(backdropActive: false), 1.0);
-      expect(
-        desktopAmbientScrimAlphas(backdropActive: false),
-        [0.62, 0.86, 1.0],
-      );
+      expect(desktopAmbientScrimAlphas(backdropActive: false), [
+        0.62,
+        0.86,
+        1.0,
+      ]);
       expect(desktopAmbientBrandAlpha(0.14, backdropActive: false), 0.14);
     });
 
@@ -232,9 +238,8 @@ void main() {
       expect(desktopAmbientSurfaceAlpha(backdropActive: true), lessThan(1.0));
       expect(desktopAmbientCoverOpacity(backdropActive: true), lessThan(1.0));
       expect(
-        desktopAmbientScrimAlphas(backdropActive: true).every(
-          (alpha) => alpha < 1.0,
-        ),
+        desktopAmbientScrimAlphas(backdropActive: true)
+            .every((alpha) => alpha < 1.0),
         isTrue,
       );
       expect(

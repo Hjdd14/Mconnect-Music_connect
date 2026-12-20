@@ -444,9 +444,7 @@ class SettingsAppearancePage extends ConsumerWidget {
             onSelected: (style) => DesktopShellPolicy.isEnabled
                 // The desktop shell keeps its own choice: a user may prefer
                 // liquid glass on the phone and flat on the desktop.
-                ? ref
-                      .read(desktopDesignStyleProvider.notifier)
-                      .setStyle(style)
+                ? ref.read(desktopDesignStyleProvider.notifier).setStyle(style)
                 : ref.read(uiStyleProvider.notifier).setStyle(style),
           ),
         ],
@@ -467,7 +465,8 @@ class SettingsAppearancePage extends ConsumerWidget {
                   for (final preference in AnimationPreference.values)
                     AppChip(
                       label: switch (preference) {
-                        AnimationPreference.system => context.l10n.animationSystem,
+                        AnimationPreference.system =>
+                          context.l10n.animationSystem,
                         AnimationPreference.full => context.l10n.animationFull,
                         AnimationPreference.reduced =>
                           context.l10n.animationReduced,
@@ -757,7 +756,9 @@ class SettingsAudioPage extends ConsumerWidget {
     );
     // 评论开关：入口默认开、发评论默认关（见 CommentsSettings 的默认值说明）。
     final commentsSettings = ref.watch(commentsSettingsProvider);
-    final commentsSettingsNotifier = ref.read(commentsSettingsProvider.notifier);
+    final commentsSettingsNotifier = ref.read(
+      commentsSettingsProvider.notifier,
+    );
     final showPlayback = section != SettingsAudioSection.audioEffects;
     final showEffects = section != SettingsAudioSection.playback;
 

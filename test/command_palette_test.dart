@@ -196,25 +196,22 @@ void main() {
   // left red so the suite stays a trustworthy gate; deleting the skip argument
   // is the whole fix-verification step once the palette binds
   // SingleActivator(LogicalKeyboardKey.escape) to Navigator.maybePop.
-  testWidgets(
-    'Esc closes the palette',
-    (tester) async {
-      useTallWindow(tester);
-      final container = newContainer();
-      await openPalette(tester, container);
-      expect(find.byType(Dialog), findsOneWidget);
+  testWidgets('Esc closes the palette', (tester) async {
+    useTallWindow(tester);
+    final container = newContainer();
+    await openPalette(tester, container);
+    expect(find.byType(Dialog), findsOneWidget);
 
-      final initialTab = container.read(desktopPanelTabProvider);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pump();
-      // Route pop runs a transition (~150 ms); 50 ms only starts it.
-      await tester.pump(const Duration(milliseconds: 300));
+    final initialTab = container.read(desktopPanelTabProvider);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    // Route pop runs a transition (~150 ms); 50 ms only starts it.
+    await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.byType(Dialog), findsNothing);
-      // Closing must not run anything.
-      expect(container.read(desktopPanelTabProvider), initialTab);
-    },
-  );
+    expect(find.byType(Dialog), findsNothing);
+    // Closing must not run anything.
+    expect(container.read(desktopPanelTabProvider), initialTab);
+  });
 }
 
 /// A player with no audio, no Hive and no notification channel.

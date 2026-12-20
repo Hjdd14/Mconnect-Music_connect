@@ -85,9 +85,12 @@ class _VolumeControlState extends ConsumerState<VolumeControl> {
         children: [
           IconButton(
             key: VolumeControl.muteButtonKey,
-            tooltip: isMuted ? context.l10n.playerUnmute : context.l10n.playerMute,
+            tooltip: isMuted
+                ? context.l10n.playerUnmute
+                : context.l10n.playerMute,
             visualDensity: VisualDensity.compact,
-            onPressed: () => unawaited(ref.read(playerProvider.notifier).toggleMute()),
+            onPressed: () =>
+                unawaited(ref.read(playerProvider.notifier).toggleMute()),
             icon: Icon(
               volumeIconFor(volume, isMuted),
               size: widget.iconSize,
@@ -166,10 +169,7 @@ Future<void> showVolumeDialog(BuildContext context) {
       final l10n = dialogContext.l10n;
       return AlertDialog(
         title: Text(l10n.playerVolume),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 8,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         content: Consumer(
           builder: (context, ref, _) {
             final volume = ref.watch(playerProvider.select((s) => s.volume));

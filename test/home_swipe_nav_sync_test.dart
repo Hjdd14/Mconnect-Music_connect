@@ -10,6 +10,7 @@ import 'package:mconnect/features/player/presentation/providers/player_provider.
 import 'package:mconnect/models/artist.dart';
 import 'package:mconnect/models/platform_type.dart';
 import 'package:mconnect/models/song.dart';
+
 import 'support/content_page_fakes.dart';
 
 const _song = Song(
@@ -69,8 +70,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    int selected() =>
-        tester.widget<AppBottomNavBar>(find.byType(AppBottomNavBar)).selectedIndex;
+    int selected() => tester
+        .widget<AppBottomNavBar>(find.byType(AppBottomNavBar))
+        .selectedIndex;
     expect(selected(), 0);
 
     // Swipe to the next tab (搜索 → 发现). The drag starts on the PageView

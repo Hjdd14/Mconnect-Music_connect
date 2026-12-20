@@ -91,10 +91,7 @@ Future<T?> showAppDialog<T>({
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: AppText.h2.copyWith(color: scheme.onSurface),
-              ),
+              Text(title, style: AppText.h2.copyWith(color: scheme.onSurface)),
               if (message != null && message.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -102,10 +99,7 @@ Future<T?> showAppDialog<T>({
                   style: AppText.body.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
-              if (content != null) ...[
-                const SizedBox(height: 16),
-                content,
-              ],
+              if (content != null) ...[const SizedBox(height: 16), content],
               const SizedBox(height: 20),
               OverflowBar(
                 alignment: MainAxisAlignment.end,

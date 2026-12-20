@@ -88,42 +88,43 @@ void main() {
   }
 
   for (final style in DesignStyle.values) {
-    testWidgets('the pinned chart card is an AppSurface that never blurs (${style.name})', (
-      tester,
-    ) async {
-      final qq = registerFake(
-        FakeContentPlatform(
-          type: PlatformType.qq,
-          toplists: const [Toplist(id: '26', name: '热歌榜', songCount: 300)],
-        ),
-      );
-      await tester.pumpWidget(toplistsApp(style: style, type: qq.type));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
+    testWidgets(
+      'the pinned chart card is an AppSurface that never blurs (${style.name})',
+      (tester) async {
+        final qq = registerFake(
+          FakeContentPlatform(
+            type: PlatformType.qq,
+            toplists: const [Toplist(id: '26', name: '热歌榜', songCount: 300)],
+          ),
+        );
+        await tester.pumpWidget(toplistsApp(style: style, type: qq.type));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
 
-      final surfaces = find.byType(AppSurface);
-      expect(surfaces, findsWidgets);
-      // Every card on this page must be the non-blurring form: twenty cards
-      // spending two budget slots would render 18 of them in a different
-      // material than the first two.
-      for (final surface in tester.widgetList<AppSurface>(surfaces)) {
-        expect(surface.blur, isFalse);
-      }
+        final surfaces = find.byType(AppSurface);
+        expect(surfaces, findsWidgets);
+        // Every card on this page must be the non-blurring form: twenty cards
+        // spending two budget slots would render 18 of them in a different
+        // material than the first two.
+        for (final surface in tester.widgetList<AppSurface>(surfaces)) {
+          expect(surface.blur, isFalse);
+        }
 
-      // And the card's own subtree contains no BackdropFilter at all.
-      final card = surfaces.first;
-      expect(
-        find.descendant(of: card, matching: find.byType(BackdropFilter)),
-        findsNothing,
-      );
-      if (style == DesignStyle.flat) {
-        expect(find.byKey(AppSurface.flatDecorationKey), findsWidgets);
-      } else {
-        // The glass branch is a GlassSurface, so the flat plate must be absent.
-        expect(find.byKey(AppSurface.flatDecorationKey), findsNothing);
-      }
-      expect(find.text('置顶'), findsOneWidget);
-    });
+        // And the card's own subtree contains no BackdropFilter at all.
+        final card = surfaces.first;
+        expect(
+          find.descendant(of: card, matching: find.byType(BackdropFilter)),
+          findsNothing,
+        );
+        if (style == DesignStyle.flat) {
+          expect(find.byKey(AppSurface.flatDecorationKey), findsWidgets);
+        } else {
+          // The glass branch is a GlassSurface, so the flat plate must be absent.
+          expect(find.byKey(AppSurface.flatDecorationKey), findsNothing);
+        }
+        expect(find.text('置顶'), findsOneWidget);
+      },
+    );
   }
 
   // ---- chips: AppChip keeps the selection logic ----------------------------

@@ -34,7 +34,8 @@ class AppMotionPage<T> extends Page<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) transitionsBuilder;
+  )
+  transitionsBuilder;
   final Duration transitionDuration;
   final Duration reverseTransitionDuration;
   final bool fullscreenDialog;
@@ -102,12 +103,7 @@ class _AppMotionRoute<T> extends PageRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => _page.transitionsBuilder(
-    context,
-    animation,
-    secondaryAnimation,
-    child,
-  );
+  ) => _page.transitionsBuilder(context, animation, secondaryAnimation, child);
 }
 
 /// Shared slide transition for the app's routes.

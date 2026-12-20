@@ -75,10 +75,7 @@ class AppEmptyState extends StatelessWidget {
             ),
           ),
           if (action != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: action,
-            ),
+            Padding(padding: const EdgeInsets.only(bottom: 12), child: action),
         ],
       ),
     );

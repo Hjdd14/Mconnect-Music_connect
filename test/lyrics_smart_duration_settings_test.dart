@@ -75,9 +75,8 @@ void main() {
     });
 
     test('每帧时长会进 JSON，且能被 copyWith 覆盖', () {
-      final frame = const LyricsOverlayFrame(
-        text: 'x',
-      ).copyWith(transitionDurationMs: 180);
+      final frame = const LyricsOverlayFrame(text: 'x')
+          .copyWith(transitionDurationMs: 180);
       expect(frame.toJson()['transitionDurationMs'], 180);
     });
   });

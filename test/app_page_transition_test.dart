@@ -8,10 +8,8 @@ import 'package:mconnect/core/motion/app_page_transition.dart';
 /// The transition must keep the incoming page **fully opaque** and actually run
 /// under a device whose OS animation scale is zero.
 void main() {
-  Widget host(Widget child) => Directionality(
-    textDirection: TextDirection.ltr,
-    child: child,
-  );
+  Widget host(Widget child) =>
+      Directionality(textDirection: TextDirection.ltr, child: child);
 
   Future<AnimationController> controllerOf(
     WidgetTester tester, {
@@ -55,14 +53,22 @@ void main() {
     await tester.pump();
     expect(find.byType(SlideTransition), findsOneWidget);
     expect(
-      tester.widget<SlideTransition>(find.byType(SlideTransition)).position.value.dx,
+      tester
+          .widget<SlideTransition>(find.byType(SlideTransition))
+          .position
+          .value
+          .dx,
       closeTo(0.12, 1e-6),
     );
 
     controller.value = 1;
     await tester.pump();
     expect(
-      tester.widget<SlideTransition>(find.byType(SlideTransition)).position.value.dx,
+      tester
+          .widget<SlideTransition>(find.byType(SlideTransition))
+          .position
+          .value
+          .dx,
       closeTo(0, 1e-6),
     );
   });

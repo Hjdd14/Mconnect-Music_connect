@@ -798,8 +798,7 @@ class FloatingLyricsPayload {
       isPlaying: isPlaying ?? this.isPlaying,
       hasSong: hasSong ?? this.hasSong,
       lineIndex: lineIndex ?? this.lineIndex,
-      transitionDurationMs:
-          transitionDurationMs ?? this.transitionDurationMs,
+      transitionDurationMs: transitionDurationMs ?? this.transitionDurationMs,
       nextTranslation: nextTranslation ?? this.nextTranslation,
       wordSegments: wordSegments ?? this.wordSegments,
       songTitle: songTitle ?? this.songTitle,

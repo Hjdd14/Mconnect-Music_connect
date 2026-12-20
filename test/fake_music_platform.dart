@@ -150,11 +150,8 @@ class FakeMusicPlatform extends MusicPlatform {
   Future<void> logout() async {}
 
   @override
-  Future<List<Song>> search(
-    String keyword, {
-    int page = 1,
-    int limit = 30,
-  }) => throw UnimplementedError();
+  Future<List<Song>> search(String keyword, {int page = 1, int limit = 30}) =>
+      throw UnimplementedError();
 
   @override
   Future<String> getSongUrl(

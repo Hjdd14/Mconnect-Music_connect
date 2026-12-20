@@ -112,11 +112,7 @@ void main() {
       debugPrint(
         '[$name] onSurfaceVariant on raised = ${ratio.toStringAsFixed(2)}:1',
       );
-      expect(
-        ratio,
-        greaterThanOrEqualTo(3.0),
-        reason: '$name secondary copy',
-      );
+      expect(ratio, greaterThanOrEqualTo(3.0), reason: '$name secondary copy');
     });
 
     test('$name: the plate itself is opaque enough to be a backdrop', () {
@@ -125,17 +121,14 @@ void main() {
       expect(tokens.surface.a, greaterThanOrEqualTo(1.0));
     });
 
-    test(
-      '$name: glass fills are actually translucent, flat fills are not',
-      () {
-        if (tokens.glass) {
-          expect(tokens.raised.a, lessThan(1.0));
-          expect(tokens.glassTint.a, lessThan(1.0));
-        } else {
-          expect(tokens.raised.a, 1.0);
-          expect(tokens.glassTint.a, 1.0);
-        }
-      },
-    );
+    test('$name: glass fills are actually translucent, flat fills are not', () {
+      if (tokens.glass) {
+        expect(tokens.raised.a, lessThan(1.0));
+        expect(tokens.glassTint.a, lessThan(1.0));
+      } else {
+        expect(tokens.raised.a, 1.0);
+        expect(tokens.glassTint.a, 1.0);
+      }
+    });
   });
 }

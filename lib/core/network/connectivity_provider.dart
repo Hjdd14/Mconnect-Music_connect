@@ -18,7 +18,7 @@ abstract class ConnectivityProbe {
 /// 存在时插件会给出两个结果，任何一个可路由就够用。
 class PluginConnectivityProbe implements ConnectivityProbe {
   PluginConnectivityProbe([Connectivity? connectivity])
-      : _connectivity = connectivity ?? Connectivity();
+    : _connectivity = connectivity ?? Connectivity();
 
   final Connectivity _connectivity;
 
@@ -30,7 +30,8 @@ class PluginConnectivityProbe implements ConnectivityProbe {
       _isOnline(await _connectivity.checkConnectivity());
 
   @override
-  Stream<bool> get onlineChanges => _connectivity.onConnectivityChanged.map(_isOnline);
+  Stream<bool> get onlineChanges =>
+      _connectivity.onConnectivityChanged.map(_isOnline);
 }
 
 /// 注入点：测试用 `overrideWithValue` 换成假探针。

@@ -412,6 +412,7 @@ class NeteasePlatform extends MusicPlatform {
     final url = row['url'];
     return url is String && url.isNotEmpty ? url : null;
   }
+
   @visibleForTesting
   static String levelNameForTest(AudioLevel quality) => _levelNameFor(quality);
 
@@ -1149,7 +1150,9 @@ class NeteasePlatform extends MusicPlatform {
     return CommentPage(
       // 契约要求：offset>0 时 hot 必须为空。服务端只在首屏给 hotComments，
       // 但不能靠它自觉 —— 翻页时若把同一批热评再返回一次，UI 会重复插入。
-      hot: offset > 0 ? const <MusicComment>[] : _parseComments(res['hotComments']),
+      hot: offset > 0
+          ? const <MusicComment>[]
+          : _parseComments(res['hotComments']),
       latest: _parseComments(res['comments']),
       total: (res['total'] as num?)?.toInt() ?? 0,
       // `more` 是唯一可信的翻页信号：`total` 永远返回却与能否翻页无关
@@ -1215,10 +1218,7 @@ class NeteasePlatform extends MusicPlatform {
 
   List<MusicComment> _parseComments(dynamic raw) {
     if (raw is! List) return const [];
-    return raw
-        .whereType<Map>()
-        .map(_parseComment)
-        .toList(growable: false);
+    return raw.whereType<Map>().map(_parseComment).toList(growable: false);
   }
 
   /// 单条评论。字段全部实测（`docs/research/2026-11-18-comments-netease.md` §1.4）：

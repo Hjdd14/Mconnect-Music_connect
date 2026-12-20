@@ -116,8 +116,7 @@ class LyricsOverlayFrame {
       artistName: artistName ?? this.artistName,
       albumName: albumName ?? this.albumName,
       coverUrl: coverUrl ?? this.coverUrl,
-      transitionDurationMs:
-          transitionDurationMs ?? this.transitionDurationMs,
+      transitionDurationMs: transitionDurationMs ?? this.transitionDurationMs,
     );
   }
 

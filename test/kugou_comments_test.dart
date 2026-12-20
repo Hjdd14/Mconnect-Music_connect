@@ -98,7 +98,7 @@ void main() {
     expect(adapter.last.queryParameters['pagesize'], 1);
   });
 
-group('KugouPlatform', () {
+  group('KugouPlatform', () {
     test('能力位：能读评论；写接口本轮未接，所以 supportsCommentPosting 保持 false', () async {
       final platform = KugouPlatform(api: _FakeCommentApi());
 
@@ -117,7 +117,9 @@ group('KugouPlatform', () {
       final api = _FakeCommentApi();
       final platform = KugouPlatform(api: api);
 
-      final page = await platform.getComments('B3A52A7A958BF0AED0EBFBA2E9A818B7');
+      final page = await platform.getComments(
+        'B3A52A7A958BF0AED0EBFBA2E9A818B7',
+      );
 
       expect(
         api.lastMixSongId,
@@ -158,13 +160,15 @@ group('KugouPlatform', () {
       final shortPage = _FakeCommentApi(
         pages: {1: _kugouPage(list: _comments(2), maxPage: 5000)},
       );
-      final short = await KugouPlatform(api: shortPage).getComments('H', limit: 20);
+      final short = await KugouPlatform(api: shortPage)
+          .getComments('H', limit: 20);
       expect(short.hasMore, isFalse, reason: '本页不满 = 最后一页');
 
       final fullPage = _FakeCommentApi(
         pages: {1: _kugouPage(list: _comments(20), maxPage: 5000)},
       );
-      final full = await KugouPlatform(api: fullPage).getComments('H', limit: 20);
+      final full = await KugouPlatform(api: fullPage)
+          .getComments('H', limit: 20);
       expect(full.hasMore, isTrue);
     });
 
@@ -182,7 +186,9 @@ group('KugouPlatform', () {
     });
 
     test('hash 反查不到 mixsongid 时抛 ApiException，不拿 hash 去试', () async {
-      final api = _FakeCommentApi(songInfo: {'status': 0, 'error': 'not found'});
+      final api = _FakeCommentApi(
+        songInfo: {'status': 0, 'error': 'not found'},
+      );
 
       await expectLater(
         KugouPlatform(api: api).getComments('DEADBEEF'),
@@ -233,15 +239,11 @@ const String _androidSalt = 'OIlwieks28dk2k092lksi2UIkp';
 /// md5(salt + 按 key 排序的 "k=v" 串接 + data + salt)。
 String _recomputeSignature(Map<String, dynamic> params, {String data = ''}) {
   final keys = params.keys.toList()..sort();
-  final body = keys
-      .map((key) {
-        final value = params[key];
-        final rendered = value is Map || value is List
-            ? jsonEncode(value)
-            : value;
-        return '$key=$rendered';
-      })
-      .join();
+  final body = keys.map((key) {
+    final value = params[key];
+    final rendered = value is Map || value is List ? jsonEncode(value) : value;
+    return '$key=$rendered';
+  }).join();
   return md5
       .convert(utf8.encode('$_androidSalt$body$data$_androidSalt'))
       .toString();
@@ -319,6 +321,7 @@ class _CapturingAdapter implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
 /// 只负责"服务端会回什么"的假 API：KugouApi 的签名/参数构造由真实代码路径覆盖，
 /// 这里测的是平台层把响应映射成 CommentPage 的行为。
 class _FakeCommentApi extends KugouApi {
